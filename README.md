@@ -1,6 +1,6 @@
 # lyrics-overlay-xesam-asText
 
-<table>
+<table border="0" cellspacing="0" cellpadding="0">
   <tr>
     <td><img src="icons/icon-source.png" alt="吉祥物" width="128"></td>
     <td>
