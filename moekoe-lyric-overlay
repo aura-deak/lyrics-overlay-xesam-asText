@@ -19,6 +19,7 @@
 """
 
 import argparse
+import base64
 import ctypes
 import json
 import os
@@ -70,6 +71,13 @@ except ImportError:  # pragma: no cover - 环境相关
     dbus = None
     _HAVE_DBUS_PYTHON = False
 
+# 吉祥物托盘图标（scripts/make-icons.py 从 icons/icon-source.png 生成）。
+# 缺该模块时回退主题图标名 media-playback-pause。
+try:
+    from tray_icons import TRAY_ICONS
+except ImportError:  # pragma: no cover - 未生成内嵌图标
+    TRAY_ICONS = {}
+
 SYSTEM_TYPELIB = Path("/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib")
 LOCAL_LAYER_DIR = Path.home() / ".local/lib/moekoe-layer-shell"
 
@@ -90,6 +98,23 @@ if _HAVE_DBUS_PYTHON:
             self._on_quit = on_quit
 
         def _props(self):
+            # 吉祥物图标：内嵌 ARGB32 位图（就近取托盘尺寸）；
+            # 没有内嵌数据时回退主题图标名。
+            if TRAY_ICONS:
+                size = min(TRAY_ICONS, key=lambda s: abs(s - 24))
+                icon_w, icon_h, icon_b64 = TRAY_ICONS[size]
+                pixmap = dbus.Array(
+                    [dbus.Struct((dbus.Int32(icon_w), dbus.Int32(icon_h),
+                                  dbus.ByteArray(base64.b64decode(icon_b64))),
+                                 signature="iiay")],
+                    signature="(iiay)")
+                icon_props = {
+                    # IconPixmap 优先；IconName 兜底（个别托盘不认 Pixmap）
+                    "IconPixmap": pixmap,
+                    "IconName": dbus.String(""),
+                }
+            else:
+                icon_props = {"IconName": dbus.String("media-playback-pause")}
             return dbus.Dictionary(
                 {
                     "Category": dbus.String("ApplicationStatus"),
@@ -99,17 +124,17 @@ if _HAVE_DBUS_PYTHON:
                     # ItemIsMenu=False：左键直接触发 Activate（关闭悬浮窗），
                     # 右键才弹出下面 GetLayout 的「退出」菜单。
                     "ItemIsMenu": dbus.Boolean(False),
-                    "IconName": dbus.String("media-playback-pause"),
                     "Menu": dbus.ObjectPath(SNI_OBJECT_PATH),
                     "ToolTip": dbus.Struct(
                         (
-                            dbus.String("media-playback-pause"),
+                            dbus.String("moekoe-lyric-overlay"),
                             dbus.Array([], signature="(iiay)"),
                             dbus.String("MPRIS 歌词"),
                             dbus.String("点击关闭悬浮歌词"),
                         ),
                         signature="sa(iiay)ss",
                     ),
+                    **icon_props,
                 },
                 signature="sv",
             )

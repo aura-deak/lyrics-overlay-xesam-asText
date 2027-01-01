@@ -111,7 +111,8 @@ WantedBy=graphical-session.target
 4. 播放器退出（`NameOwnerChanged`）即隐藏，重新启动后自动恢复；
 5. 当前行为纯音乐占位或开关关闭时不显示窗口；
 6. 在会话总线上注册 SNI 托盘图标（`org.kde.StatusNotifierItem` +
-   `com.canonical.dbusmenu`）：左键单击直接关闭悬浮窗，右键弹出「退出」菜单。
+   `com.canonical.dbusmenu`），图标为本项目吉祥物（戴耳机的橘猫）缩小图，
+   以 `IconPixmap` 内嵌位图提供：左键单击直接关闭悬浮窗，右键弹出「退出」菜单。
 
 ## 故障排查
 
@@ -128,6 +129,18 @@ busctl --user get-property org.mpris.MediaPlayer2.MoeKoeMusic \
   并重启过、MPRIS 插件已启用且正在播放），且弹窗里歌词传输格式已配置。
 - `错误：未找到 gtk4-layer-shell`：按上面的依赖章节安装（有 root 用 pacman，没 root 用用户级装法）。
 - `错误：需要 Wayland 会话`：本程序基于 wlr-layer-shell，仅支持 Wayland（X11 请改用其他客户端）。
+
+## 图标
+
+托盘与文档图标来自项目吉祥物（`icons/icon-source.png`）。改动源图或取景后
+重新生成（需要 Pillow）：
+
+```bash
+python3 scripts/make-icons.py
+```
+
+会更新 `icons/icon{16,22,24,48,128}.png` 并把托盘尺寸内嵌进根目录的
+`tray_icons.py`（ARGB32 位图，运行时读取它，无需 Pillow）。
 
 ## 与上游 moekoe-mpris 的关系
 
