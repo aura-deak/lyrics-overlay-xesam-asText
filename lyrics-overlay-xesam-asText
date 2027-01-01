@@ -11,7 +11,12 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_here = Path(__file__).resolve().parent
+sys.path.insert(0, str(_here))
+# pacman 装的实现包在 /usr/lib/<name>/lyrics_overlay/
+_sys_pkg = Path("/usr/lib/lyrics-overlay-xesam-asText")
+if _sys_pkg.is_dir():
+    sys.path.insert(1, str(_sys_pkg))
 
 from lyrics_overlay import main
 
