@@ -69,6 +69,7 @@ CONTROL_XML = f"""
       <arg type='s' direction='out'/>
     </method>
     <method name='Quit'/>
+    <method name='Refresh'/>
     <signal name='Changed'>
       <arg type='a{{sv}}'/>
     </signal>
@@ -222,6 +223,9 @@ class Overlay:
         elif method == "Quit":
             invocation.return_value(GLib.Variant("()", ()))
             self.quit()
+        elif method == "Refresh":
+            invocation.return_value(GLib.Variant("()", ()))
+            self.refresh()
         elif method == "GetProperties":
             invocation.return_value(
                 GLib.Variant("(a{sv})", (self._props_var(),)))
@@ -606,6 +610,13 @@ class Overlay:
             self.render()
         return True  # GLib.SOURCE_CONTINUE 的布尔等价
 
+    def refresh(self):
+        """强制重绘悬浮窗（清去重键，重建文本与尺寸）。"""
+        if not self.use_ui:
+            return
+        self._render_key = None
+        self.render()
+
     def render(self):
         if not self.use_ui:
             self._dump_line()
@@ -679,6 +690,9 @@ class Overlay:
 
         window = Gtk.Window(title="Moekoe Lyrics")
         window.set_decorated(False)
+        # 悬浮窗尺寸严格跟随内容：GTK 默认 resizable=True 时窗口一旦被
+        # 内容撑大就不缩回，「动态调整窗口大小」会失效（实测探针确认）
+        window.set_resizable(False)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         box.add_css_class("pill")
 

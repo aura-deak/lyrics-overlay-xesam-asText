@@ -123,6 +123,8 @@ class SettingsApp:
             return
         body = {k: GLib.Variant(VARIANT_SIG[k], v) for k, v in updates.items()}
         self._call("SetProperties", GLib.Variant("(a{sv})", (body,)))
+        # 任何设置变更后都让悬浮窗立即按新配置重绘一次
+        self._call("Refresh")
         cfg = load_config()
         cfg.update(updates)
         save_config(cfg)
@@ -172,6 +174,13 @@ class SettingsApp:
         self.status_row = Adw.ActionRow(title="悬浮歌词进程")
         self.status_group = status_group
         self._update_status()
+        refresh_button = Gtk.Button(label="刷新悬浮窗")
+        refresh_button.add_css_class("flat")
+        refresh_button.set_valign(Gtk.Align.CENTER)
+        refresh_button.set_tooltip_text(
+            "让悬浮窗按当前设置立即重绘（字体/颜色/尺寸异常时点它）")
+        refresh_button.connect("clicked", self._on_refresh_clicked)
+        self.status_row.add_suffix(refresh_button)
         status_group.add(self.status_row)
         page.add(status_group)
 
@@ -266,29 +275,20 @@ class SettingsApp:
         look_group.add(spin)
 
         # ---- 字体 ----
-        try:
-            font_dialog = Gtk.FontDialog()
-            font_dialog.set_level(Gtk.Level.FAMILIES)   # 只选字体家族，字号用上面的设置
-            fb = Gtk.FontDialogButton(dialog=font_dialog)
-            fb.set_level(Gtk.Level.FAMILIES)
-            if self.values["font_family"]:
-                fb.set_value(Pango.FontDescription.from_string(
-                    self.values["font_family"]))
-            fb.set_valign(Gtk.Align.CENTER)
-            fb.connect("notify::value", self._on_font_selected)
-            row = Adw.ActionRow(title="字体",
-                                subtitle="留空 = 系统默认字体")
-            row.add_suffix(fb)
-            self.widgets["font_family"] = fb
-            look_group.add(row)
-        except AttributeError:      # GTK < 4.10：退化为文本输入
-            entry = Adw.EntryRow(title="字体（留空 = 系统默认）")
-            entry.set_text(str(self.values["font_family"]))
-            entry.connect("changed",
-                          lambda e: self._on_change("font_family",
-                                                    e.get_text().strip()))
-            self.widgets["font_family"] = entry
-            look_group.add(entry)
+        font_dialog = Gtk.FontDialog()
+        fb = Gtk.FontDialogButton(dialog=font_dialog)
+        # 只选字体家族（不带粗细/斜体），字号统一用上面的字号设置
+        fb.set_level(Gtk.FontLevel.FAMILY)
+        if self.values["font_family"]:
+            fb.set_font_desc(Pango.FontDescription.from_string(
+                self.values["font_family"]))
+        fb.set_valign(Gtk.Align.CENTER)
+        fb.connect("notify::font-desc", self._on_font_selected)
+        row = Adw.ActionRow(title="字体",
+                            subtitle="留空 = 系统默认字体")
+        row.add_suffix(fb)
+        self.widgets["font_family"] = fb
+        look_group.add(row)
 
         # ---- 颜色 ----
         for key, title, subtitle in (
@@ -418,7 +418,8 @@ class SettingsApp:
                 widget.set_rgba(rgba)
         elif isinstance(widget, Gtk.FontDialogButton):
             if value:
-                widget.set_value(Pango.FontDescription.from_string(str(value)))
+                widget.set_font_desc(Pango.FontDescription.from_string(
+                    str(value)))
 
     @staticmethod
     def _rgba_hex(rgba):
@@ -428,11 +429,18 @@ class SettingsApp:
             int(round(rgba.green * 255)),
             int(round(rgba.blue * 255)))
 
+    def _on_refresh_clicked(self, _button):
+        if self.connected:
+            self._call("Refresh")
+            self._show_toast("已让悬浮窗按当前设置重绘")
+        else:
+            self._show_toast("悬浮歌词未运行，刷新无效")
+
     def _on_color_changed(self, button, _param, key):
         self._on_change(key, self._rgba_hex(button.get_rgba()))
 
     def _on_font_selected(self, button, _param):
-        desc = button.get_value()
+        desc = button.get_font_desc()
         family = desc.get_family() if desc is not None else ""
         self._on_change("font_family", family or "")
 
