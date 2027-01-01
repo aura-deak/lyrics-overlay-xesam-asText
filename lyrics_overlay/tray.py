@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """StatusNotifierItem 托盘图标（dbus-python；缺依赖时静默退化为无托盘）。
 
-左键单击退出悬浮窗，右键菜单提供「设置…」与「退出」。
+左键单击打开设置窗口，右键菜单提供「设置…」与「退出」。
 """
 
 import base64
@@ -36,6 +36,9 @@ except ImportError:  # pragma: no cover - 未生成内嵌图标
 MENU_QUIT_ID = 1
 MENU_SETTINGS_ID = 2
 
+# 根节点 id（dbusmenu 规范根为 id=0 的特殊节点）
+MENU_ROOT_ID = 0
+
 
 def _menu_item(item_id, label):
     return (
@@ -43,7 +46,8 @@ def _menu_item(item_id, label):
         dbus.Dictionary(
             {"label": dbus.String(label), "enabled": dbus.Boolean(True)},
             signature="sv"),
-        dbus.Array([], signature="v"),
+        # 叶子节点的 children：空数组，签名 av
+        dbus.Array([], signature="av"),
     )
 
 
@@ -53,7 +57,7 @@ if _HAVE_DBUS_PYTHON:
         """SNI 托盘图标 + dbusmenu。
 
         鼠标穿透开启时悬浮窗收不到点击，托盘是主要入口：
-        左键单击图标直接关闭；右键弹出「设置… / 退出」菜单。
+        左键单击图标打开设置窗口；右键弹出「设置… / 退出」菜单。
         """
 
         def __init__(self, bus_name, path, on_quit, on_settings):
@@ -85,7 +89,7 @@ if _HAVE_DBUS_PYTHON:
                     "Id": dbus.String(APP_ID),
                     "Title": dbus.String("MPRIS 歌词"),
                     "Status": dbus.String("Active"),
-                    # ItemIsMenu=False：左键直接触发 Activate（关闭悬浮窗），
+                    # ItemIsMenu=False：左键直接触发 Activate（打开设置），
                     # 右键才弹出下面 GetLayout 的菜单。
                     "ItemIsMenu": dbus.Boolean(False),
                     "Menu": dbus.ObjectPath(SNI_OBJECT_PATH),
@@ -94,7 +98,7 @@ if _HAVE_DBUS_PYTHON:
                             dbus.String(APP_ID),
                             dbus.Array([], signature="(iiay)"),
                             dbus.String("MPRIS 歌词"),
-                            dbus.String("点击关闭悬浮歌词；右键有设置与退出"),
+                            dbus.String("点击打开设置；右键有设置与退出"),
                         ),
                         signature="sa(iiay)ss",
                     ),
@@ -105,8 +109,8 @@ if _HAVE_DBUS_PYTHON:
 
         @dbus.service.method(SNI_IFACE, in_signature="ii", out_signature="")
         def Activate(self, x, y):
-            # 左键单击托盘图标 → 直接关闭（退出）悬浮窗
-            self._on_quit()
+            # 左键单击托盘图标 → 打开设置窗口
+            self._on_settings()
 
         @dbus.service.method(SNI_IFACE, in_signature="ii", out_signature="")
         def ContextMenu(self, x, y):
@@ -117,13 +121,25 @@ if _HAVE_DBUS_PYTHON:
             pass
 
         @dbus.service.method(SNI_MENU_IFACE, in_signature="iias",
-                             out_signature="ua(ia{sv}av)")
+                             out_signature="u(ia{sv}av)")
         def GetLayout(self, parent_id, depth, names):
-            items = [
-                _menu_item(MENU_SETTINGS_ID, "设置…"),
-                _menu_item(MENU_QUIT_ID, "退出"),
-            ]
-            return (dbus.UInt32(0), dbus.Array(items, signature="(ia{sv}av)"))
+            # 规范返回 (revision, 根节点)：根节点是 (id, props, children)
+            # 三元组，children 为「设置… / 退出」两个叶子节点（Variant 包装）。
+            # 之前返回的是裸数组且签名多写了一个 a（ua(...)），托盘主机
+            # 解析不出根节点 → 右键菜单为空。
+            def _leaf(item_id, label):
+                item = _menu_item(item_id, label)
+                return dbus.Struct(item, variant_level=1)
+
+            children = dbus.Array(
+                [_leaf(MENU_SETTINGS_ID, "设置…"), _leaf(MENU_QUIT_ID, "退出")],
+                signature="v")
+            root = (
+                dbus.Int32(MENU_ROOT_ID),
+                dbus.Dictionary({}, signature="sv"),
+                children,
+            )
+            return (dbus.UInt32(0), root)
 
         @dbus.service.method(SNI_MENU_IFACE, in_signature="isvu", out_signature="")
         def Event(self, item_id, event_id, data, timestamp):
@@ -138,6 +154,22 @@ if _HAVE_DBUS_PYTHON:
         @dbus.service.method(SNI_MENU_IFACE, in_signature="i", out_signature="b")
         def AboutToShow(self, item_id):
             return True
+
+        @dbus.service.method(SNI_MENU_IFACE, in_signature="ias",
+                             out_signature="ua(ia{sv})")
+        def GetGroupProperties(self, ids, names):
+            # 部分托盘主机（libappindicator 系）会调 GetGroupProperties
+            # 拉取节点属性；返回根 + 两个叶子节点的 (id, props) 列表。
+            items = [
+                (dbus.Int32(MENU_ROOT_ID), dbus.Dictionary({}, signature="sv")),
+                (dbus.Int32(MENU_SETTINGS_ID),
+                 dbus.Dictionary({"label": dbus.String("设置…"),
+                                  "enabled": dbus.Boolean(True)}, signature="sv")),
+                (dbus.Int32(MENU_QUIT_ID),
+                 dbus.Dictionary({"label": dbus.String("退出"),
+                                  "enabled": dbus.Boolean(True)}, signature="sv")),
+            ]
+            return (dbus.UInt32(0), dbus.Array(items, signature="(ia{sv})"))
 
         @dbus.service.method("org.freedesktop.DBus.Properties",
                              in_signature="ss", out_signature="v")
