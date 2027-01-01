@@ -16,6 +16,7 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 Adw.init()
 
+from moekoe_overlay.autostart import desktop_file_path, is_enabled, enable as autostart_enable, disable as autostart_disable
 from moekoe_overlay.config import load_config, save_config
 from moekoe_overlay.constants import (
     BUS_NAME_AUTO,
@@ -163,6 +164,19 @@ class SettingsApp:
         self._update_status()
         status_group.add(self.status_row)
         page.add(status_group)
+
+        # ---- 常规 ----
+        general_group = Adw.PreferencesGroup(title="常规")
+
+        sw = Adw.SwitchRow(
+            title="开机自启动",
+            subtitle="登录图形会话时自动启动悬浮歌词（XDG autostart）")
+        sw.set_active(is_enabled())
+        sw.connect("notify::active", self._on_autostart_toggle)
+        self.widgets["autostart"] = sw
+        general_group.add(sw)
+
+        page.add(general_group)
 
         # ---- 显示 ----
         display_group = Adw.PreferencesGroup(
@@ -351,6 +365,23 @@ class SettingsApp:
 
     def _on_layer_selected(self, row, *_p):
         self._on_change("layer", LAYER_KEYS[row.get_selected()])
+
+    def _on_autostart_toggle(self, row, *_p):
+        ok = autostart_enable() if row.get_active() else autostart_disable()
+        if not ok:
+            # 写/删失败：回弹开关并提示
+            self._syncing = True
+            row.set_active(not row.get_active())
+            self._syncing = False
+            self._show_toast("自启动设置写入失败（%s）" % desktop_file_path())
+        elif row.get_active():
+            self._show_toast("已开启自启动：" + str(desktop_file_path()))
+        else:
+            self._show_toast("已关闭自启动")
+
+    def _show_toast(self, message):
+        toast = Adw.Toast(title=message, timeout=4)
+        self.window.add_toast(toast)
 
     def _on_source_mode_selected(self, row, *_p):
         if row.get_selected() == 0:

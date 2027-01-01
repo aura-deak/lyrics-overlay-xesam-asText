@@ -85,9 +85,10 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
 ```
 
 设置窗口是独立进程（libadwaita），也能从**托盘右键菜单**或**悬浮窗右键
-菜单**的「设置…」打开。可调项：显示开关、曲目名、鼠标穿透、背景不透明度、
-整体缩放、基础字号、边距、预设位置、层级、歌词源（自动探测 / 手动锁定
-总线名，界面显示当前探测到的源）。
+菜单**的「设置…」打开。可调项：开机自启动（XDG autostart，写入
+`~/.config/autostart/moekoe-lyric-overlay.desktop`）、显示开关、曲目名、
+鼠标穿透、背景不透明度、整体缩放、基础字号、边距、预设位置、层级、
+歌词源（自动探测 / 手动锁定总线名，界面显示当前探测到的源）。
 
 - **悬浮歌词运行中**：设置窗口顶部显示「已连接」，每次改动通过会话总线
   接口 `org.moekoe.LyricOverlay.Control` 实时生效（含切换播放器总线名），
@@ -109,7 +110,8 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
 - **纯音乐抑制**：当前行为「纯音乐，请欣赏」时，悬浮窗自动隐藏。
 - 单实例：重复启动会提示“已有另一个悬浮歌词实例在运行”后退出。
 
-没有自动启动逻辑（拆分后不再由插件宿主拉起）：想要自启可自行写 systemd
+没有自动启动逻辑时想要自启，可在设置界面打开「开机自启动」（即下方
+所述的 XDG autostart 项）；也可以自行写 systemd
 user service 或桌面自启动项，例如
 `~/.config/systemd/user/moekoe-lyric-overlay.service`：
 
