@@ -12,7 +12,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 Adw.init()
 
@@ -21,13 +21,17 @@ from lyrics_overlay.config import load_config, save_config
 from lyrics_overlay.constants import (
     BUS_NAME_AUTO,
     CUSTOM_POSITION,
+    DEFAULT_BG_COLOR,
     DEFAULT_CLICK_THROUGH,
+    DEFAULT_DYNAMIC_SIZE,
+    DEFAULT_FONT_FAMILY,
     DEFAULT_FONT_SIZE,
     DEFAULT_LAYER,
     DEFAULT_MARGIN,
     DEFAULT_OPACITY,
     DEFAULT_POSITION,
     DEFAULT_SCALE,
+    DEFAULT_TEXT_COLOR,
     FONT_SIZE_MAX,
     FONT_SIZE_MIN,
     MARGIN_MAX,
@@ -53,6 +57,10 @@ DEFAULTS = {
     "position": DEFAULT_POSITION,
     "layer": DEFAULT_LAYER,
     "bus_name": BUS_NAME_AUTO,
+    "dynamic_size": DEFAULT_DYNAMIC_SIZE,
+    "text_color": DEFAULT_TEXT_COLOR,
+    "bg_color": DEFAULT_BG_COLOR,
+    "font_family": DEFAULT_FONT_FAMILY,
 }
 
 POSITION_KEYS = list(POSITIONS)
@@ -99,7 +107,9 @@ class SettingsApp:
         remote = self._call("GetProperties", reply_type="(a{sv})")
         if remote is not None:
             self.connected = True
-            self.values = dict(remote[0])
+            # 与 DEFAULTS 合并：旧版悬浮窗可能还没有新增的配置键
+            self.values = {k: remote[0].get(k, d) for k, d in DEFAULTS.items()}
+            self.values.update(remote[0])
         else:
             cfg = load_config()
             self.values = {k: cfg.get(k, DEFAULTS[k]) for k in SETTINGS_KEYS}
@@ -205,6 +215,16 @@ class SettingsApp:
         self.widgets["click_through"] = sw
         display_group.add(sw)
 
+        sw = Adw.SwitchRow(
+            title="动态调整窗口大小",
+            subtitle="每句歌词变化时窗口跟随伸缩；关闭则保持尺寸稳定"
+                     "（长句出现时才扩大，短句不再缩小抖动）")
+        sw.set_active(bool(self.values["dynamic_size"]))
+        sw.connect("notify::active",
+                   lambda r, *_p: self._on_change("dynamic_size", r.get_active()))
+        self.widgets["dynamic_size"] = sw
+        display_group.add(sw)
+
         page.add(display_group)
 
         # ---- 外观 ----
@@ -244,6 +264,49 @@ class SettingsApp:
                      lambda r: self._on_change("font_size", int(r.get_value())))
         self.widgets["font_size"] = spin
         look_group.add(spin)
+
+        # ---- 字体 ----
+        try:
+            font_dialog = Gtk.FontDialog()
+            font_dialog.set_level(Gtk.Level.FAMILIES)   # 只选字体家族，字号用上面的设置
+            fb = Gtk.FontDialogButton(dialog=font_dialog)
+            fb.set_level(Gtk.Level.FAMILIES)
+            if self.values["font_family"]:
+                fb.set_value(Pango.FontDescription.from_string(
+                    self.values["font_family"]))
+            fb.set_valign(Gtk.Align.CENTER)
+            fb.connect("notify::value", self._on_font_selected)
+            row = Adw.ActionRow(title="字体",
+                                subtitle="留空 = 系统默认字体")
+            row.add_suffix(fb)
+            self.widgets["font_family"] = fb
+            look_group.add(row)
+        except AttributeError:      # GTK < 4.10：退化为文本输入
+            entry = Adw.EntryRow(title="字体（留空 = 系统默认）")
+            entry.set_text(str(self.values["font_family"]))
+            entry.connect("changed",
+                          lambda e: self._on_change("font_family",
+                                                    e.get_text().strip()))
+            self.widgets["font_family"] = entry
+            look_group.add(entry)
+
+        # ---- 颜色 ----
+        for key, title, subtitle in (
+            ("text_color", "歌词文字颜色", "曲目名会以 55% 不透明度显示同一颜色"),
+            ("bg_color", "底部遮罩颜色",
+             "悬浮条背景色；实际不透明度 = 所选颜色 × 背景不透明度滑杆"),
+        ):
+            dlg = Gtk.ColorDialog(title=title)
+            cb = Gtk.ColorDialogButton(dialog=dlg)
+            rgba = Gdk.RGBA()
+            rgba.parse(str(self.values[key]))
+            cb.set_rgba(rgba)
+            cb.set_valign(Gtk.Align.CENTER)
+            cb.connect("notify::rgba", self._on_color_changed, key)
+            row = Adw.ActionRow(title=title, subtitle=subtitle)
+            row.add_suffix(cb)
+            self.widgets[key] = cb
+            look_group.add(row)
 
         page.add(look_group)
 
@@ -349,6 +412,29 @@ class SettingsApp:
                 widget.set_selected(0 if value == BUS_NAME_AUTO else 1)
         elif isinstance(widget, Adw.EntryRow):
             widget.set_text(str(value))
+        elif isinstance(widget, Gtk.ColorDialogButton):
+            rgba = Gdk.RGBA()
+            if rgba.parse(str(value)):
+                widget.set_rgba(rgba)
+        elif isinstance(widget, Gtk.FontDialogButton):
+            if value:
+                widget.set_value(Pango.FontDescription.from_string(str(value)))
+
+    @staticmethod
+    def _rgba_hex(rgba):
+        """Gdk.RGBA → '#rrggbb'。"""
+        return "#%02x%02x%02x" % (
+            int(round(rgba.red * 255)),
+            int(round(rgba.green * 255)),
+            int(round(rgba.blue * 255)))
+
+    def _on_color_changed(self, button, _param, key):
+        self._on_change(key, self._rgba_hex(button.get_rgba()))
+
+    def _on_font_selected(self, button, _param):
+        desc = button.get_value()
+        family = desc.get_family() if desc is not None else ""
+        self._on_change("font_family", family or "")
 
     def _on_change(self, key, value):
         if self._syncing or value is None:

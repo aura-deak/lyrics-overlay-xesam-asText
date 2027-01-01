@@ -38,12 +38,17 @@ FONT_SIZE_MAX = 72
 DEFAULT_MARGIN = 64          # 预设位置距屏幕边缘像素
 MARGIN_MAX = 1000
 DEFAULT_LAYER = "overlay"    # overlay / top
+DEFAULT_DYNAMIC_SIZE = True  # 每句歌词变化时窗口跟随内容伸缩
+DEFAULT_TEXT_COLOR = "#ffffff"
+DEFAULT_BG_COLOR = "#0a0a0e"
+DEFAULT_FONT_FAMILY = ""     # 空 = GTK 默认字体
 TICK_MS = 250                # 进度轮询周期
 
 # 设置窗口管理的全部配置键（Apply/Reload 按此过滤）
 SETTINGS_KEYS = (
     "enabled", "show_track", "click_through", "opacity", "scale",
     "font_size", "margin", "position", "layer", "bus_name",
+    "dynamic_size", "text_color", "bg_color", "font_family",
 )
 
 # 各键在 D-Bus a{sv} 里的 Variant 签名（x/y / active_bus 为只读展示，同样走该表）
@@ -52,6 +57,8 @@ VARIANT_SIG = {
     "opacity": "d", "scale": "d",
     "font_size": "i", "margin": "i", "x": "i", "y": "i",
     "position": "s", "layer": "s", "bus_name": "s", "active_bus": "s",
+    "dynamic_size": "b", "text_color": "s", "bg_color": "s",
+    "font_family": "s",
 }
 
 APP_ID = "lyrics-overlay-xesam-asText"

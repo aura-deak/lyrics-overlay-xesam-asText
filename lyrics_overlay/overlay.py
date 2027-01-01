@@ -11,6 +11,7 @@ SetProperties/GetProperties 实时读写这里的运行状态；每次改动写�
 """
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -20,14 +21,18 @@ from lyrics_overlay.config import load_config, save_config
 from lyrics_overlay.constants import (
     BUS_NAME_AUTO,
     CUSTOM_POSITION,
+    DEFAULT_BG_COLOR,
     DEFAULT_BUS_NAME,
     DEFAULT_CLICK_THROUGH,
+    DEFAULT_DYNAMIC_SIZE,
+    DEFAULT_FONT_FAMILY,
     DEFAULT_FONT_SIZE,
     DEFAULT_LAYER,
     DEFAULT_MARGIN,
     DEFAULT_OPACITY,
     DEFAULT_POSITION,
     DEFAULT_SCALE,
+    DEFAULT_TEXT_COLOR,
     FONT_SIZE_MAX,
     FONT_SIZE_MIN,
     IFACE_PLAYER,
@@ -123,10 +128,18 @@ class Overlay:
         self.click_through = (DEFAULT_CLICK_THROUGH if args.click_through is None
                               else args.click_through)
         self.show_track = bool(args.show_track) or bool(cfg.get("show_track", False))
+        self.dynamic_size = bool(cfg.get("dynamic_size", DEFAULT_DYNAMIC_SIZE))
+        self.text_color = self._valid_color(
+            cfg.get("text_color"), DEFAULT_TEXT_COLOR)
+        self.bg_color = self._valid_color(
+            cfg.get("bg_color"), DEFAULT_BG_COLOR)
+        self.font_family = str(cfg.get("font_family", DEFAULT_FONT_FAMILY) or "")
         self.pos_x = int(cfg.get("x", 0) or 0)
         self.pos_y = int(cfg.get("y", 0) or 0)
         self._drag_origin = None     # 拖动开始时窗口的绝对左上角
         self._render_key = None      # 上次实际渲染的内容（去重，防 tick 闪烁）
+        self._fixed_w = 0            # 非动态尺寸时锁定的窗口最小宽/高
+        self._fixed_h = 0
         self._sig_ids = []           # MPRIS 订阅 id（换歌词源时退订重订）
         self._probe_timer = None     # 探测去抖定时器
         self.css_provider = None
@@ -230,6 +243,10 @@ class Overlay:
             "position": self.position,
             "layer": self.layer,
             "bus_name": self.bus_name,
+            "dynamic_size": self.dynamic_size,
+            "text_color": self.text_color,
+            "bg_color": self.bg_color,
+            "font_family": self.font_family,
             "active_bus": self.active_bus or "",   # 只读展示：当前歌词源
             "x": self.pos_x,   # 只读展示：拖动自定义位置的坐标
             "y": self.pos_y,
@@ -242,7 +259,8 @@ class Overlay:
         for key, value in updates.items():
             if key not in SETTINGS_KEYS:
                 continue  # x/y 只读，外部改不了
-            if key in ("enabled", "show_track", "click_through"):
+            if key in ("enabled", "show_track", "click_through",
+                       "dynamic_size"):
                 value = bool(value)
             elif key == "opacity":
                 value = clamp(value, 0.0, 1.0)
@@ -262,6 +280,12 @@ class Overlay:
                 if key == "bus_name" and not value.strip():
                     continue
                 value = value.strip()
+            elif key in ("text_color", "bg_color"):
+                fallback = getattr(
+                    self, "text_color" if key == "text_color" else "bg_color")
+                value = self._valid_color(value, fallback)
+            elif key == "font_family":
+                value = str(value or "").strip()[:80]
             else:
                 continue
             applied[key] = value
@@ -272,7 +296,9 @@ class Overlay:
         for key, value in applied.items():
             setattr(self, key, value)
 
-        if any(k in applied for k in ("opacity", "scale", "font_size")):
+        if any(k in applied for k in ("opacity", "scale", "font_size",
+                                      "text_color", "bg_color",
+                                      "font_family")):
             self._reload_css()
         if "layer" in applied and self.use_ui:
             from gi.repository import Gtk4LayerShell
@@ -283,6 +309,8 @@ class Overlay:
                 else Gtk4LayerShell.Layer.TOP)
         if "show_track" in applied and self.use_ui:
             self._apply_show_track()
+        if "dynamic_size" in applied and self.use_ui:
+            self._apply_dynamic_size()
         if "margin" in applied or "position" in applied:
             self._apply_position()
         if "click_through" in applied:
@@ -596,7 +624,30 @@ class Overlay:
             if self.show_track:
                 self.label_track.set_text(self.track_text)
                 self.label_track.set_visible(bool(self.track_text))
+            self._update_window_size()
         self.window.set_visible(visible)
+
+    def _update_window_size(self):
+        """窗口尺寸策略：动态 = 随每句歌词伸缩；固定 = 只扩大不缩小。"""
+        if self.dynamic_size:
+            return
+        # set_size_request 是「最小尺寸」：自然尺寸小于它时窗口保持不变，
+        # 长句出现时才扩大——等效于取到过的最大尺寸，短句不再缩窗抖动
+        self._fixed_w = max(self._fixed_w, self.window.get_width())
+        self._fixed_h = max(self._fixed_h, self.window.get_height())
+        self.window.set_size_request(self._fixed_w, self._fixed_h)
+
+    def _apply_dynamic_size(self):
+        """开关切换时应用尺寸策略（设置窗口实时推送）。"""
+        if self.window is None:
+            return
+        if self.dynamic_size:
+            self._fixed_w = self._fixed_h = 0
+            self.window.set_size_request(-1, -1)   # 释放锁定，回到自然尺寸
+        else:
+            self._fixed_w = self.window.get_width()
+            self._fixed_h = self.window.get_height()
+            self.window.set_size_request(self._fixed_w, self._fixed_h)
 
     def _dump_line(self):
         primary = self._current_line()
@@ -733,6 +784,25 @@ class Overlay:
 
     # ---------------- 样式 / 锚定 / 穿透 ----------------
 
+    @staticmethod
+    def _valid_color(value, fallback):
+        """校验 #rrggbb 颜色串，非法时回退默认值。"""
+        value = str(value or "").strip()
+        if re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            return value.lower()
+        return fallback
+
+    @classmethod
+    def _hex_rgba(cls, hex_color, alpha):
+        """'#rrggbb' → 'rgba(r,g,b,a)' CSS 片段（非法值回退黑）。"""
+        m = re.fullmatch(r"#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})",
+                         hex_color or "")
+        if not m:
+            r, g, b = 0, 0, 0
+        else:
+            r, g, b = (int(x, 16) for x in m.groups())
+        return "rgba(%d,%d,%d,%.3f)" % (r, g, b, clamp(alpha, 0.0, 1.0))
+
     def _build_css(self):
         alpha = clamp(self.opacity, 0.0, 1.0)
         scale = clamp(self.scale, SCALE_MIN, SCALE_MAX)
@@ -740,15 +810,23 @@ class Overlay:
         radius = max(4, int(round(16 * scale)))
         pad_v = max(2, int(round(12 * scale)))
         pad_h = max(4, int(round(26 * scale)))
+        # 自定义字体：合法简单字体名才写进 CSS（防注入破坏样式）
+        font_line = ""
+        if self.font_family and re.fullmatch(
+                r"[\w\u4e00-\u9fff ,.\-]{1,80}", self.font_family):
+            font_line = "window { font-family: %s; }" % self.font_family
         return (
             "window { background: transparent; }"
-            ".pill { background-color: rgba(10,10,14,%.3f); border-radius: %dpx;"
+            "%s"
+            ".pill { background-color: %s; border-radius: %dpx;"
             " padding: %dpx %dpx; }"
-            ".orig { color: #ffffff; font-weight: bold; font-size: %dpt; }"
-            ".track { color: rgba(255,255,255,0.55); font-size: %dpt; margin-bottom: 5px; }"
+            ".orig { color: %s; font-weight: bold; font-size: %dpt; }"
+            ".track { color: %s; font-size: %dpt; margin-bottom: 5px; }"
         ) % (
-            alpha, radius, pad_v, pad_h,
-            font,
+            font_line,
+            self._hex_rgba(self.bg_color, alpha), radius, pad_v, pad_h,
+            self._valid_color(self.text_color, DEFAULT_TEXT_COLOR), font,
+            self._hex_rgba(self.text_color, 0.55),
             max(7, int(round(font * 0.48))),
         )
 
