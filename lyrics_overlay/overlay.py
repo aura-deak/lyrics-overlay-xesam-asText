@@ -48,7 +48,6 @@ from lyrics_overlay.constants import (
     VARIANT_SIG,
 )
 from lyrics_overlay.lrc import current_index, parse_lrc
-from lyrics_overlay.tray import start_tray
 from lyrics_overlay.util import clamp, deep_unpack
 
 # 设置窗口 ↔ 悬浮窗的控制接口
@@ -64,6 +63,7 @@ CONTROL_XML = f"""
     <method name='Ping'>
       <arg type='s' direction='out'/>
     </method>
+    <method name='Quit'/>
     <signal name='Changed'>
       <arg type='a{{sv}}'/>
     </signal>
@@ -131,8 +131,7 @@ class Overlay:
         self._probe_timer = None     # 探测去抖定时器
         self.css_provider = None
         self.window = None
-        self.tray = None
-        self.tray_name = None
+        self._tray_proc = None       # 独立托盘进程（Ayatana AppIndicator）
 
         # 单实例：重复启动时直接退出
         try:
@@ -151,7 +150,7 @@ class Overlay:
         if use_ui:
             self._register_control()
             self._build_ui()
-            self.tray, self.tray_name = start_tray(self.quit, self._launch_settings)
+            self._start_tray_process()
 
         self._subscribe_watchers()
 
@@ -161,6 +160,26 @@ class Overlay:
         # 心跳：定期读 Position 推进当前行（MPRIS Position 是属性不是信号，
         # 播放中的进度只能靠轮询；行未变化时 render 内部去重，不产生重绘）
         GLib.timeout_add(TICK_MS, self._tick)
+
+    def _start_tray_process(self):
+        """拉起独立托盘进程（Ayatana AppIndicator，Gtk3 不能进本进程）。"""
+        env = dict(os.environ)
+        proj_root = str(Path(__file__).resolve().parent.parent)
+        env["PYTHONPATH"] = (
+            proj_root + os.pathsep + env["PYTHONPATH"]
+            if env.get("PYTHONPATH") else proj_root)
+        self._tray_proc = subprocess.Popen(
+            [sys.executable, "-m", "lyrics_overlay.tray_app"], env=env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _stop_tray_process(self):
+        proc, self._tray_proc = self._tray_proc, None
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
 
     # ---------------- 配置持久化 ----------------
 
@@ -187,6 +206,9 @@ class Overlay:
 
         if method == "Ping":
             invocation.return_value(GLib.Variant("(s)", ("pong",)))
+        elif method == "Quit":
+            invocation.return_value(GLib.Variant("()", ()))
+            self.quit()
         elif method == "GetProperties":
             invocation.return_value(
                 GLib.Variant("(a{sv})", (self._props_var(),)))
@@ -876,4 +898,5 @@ class Overlay:
     def quit(self):
         from gi.repository import GLib
 
+        self._stop_tray_process()
         GLib.idle_add(lambda: (self.loop.quit(), False)[1])
