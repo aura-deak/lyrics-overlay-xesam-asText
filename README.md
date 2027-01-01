@@ -1,0 +1,136 @@
+# moekoe-lyric-overlay
+
+MPRIS `xesam:asText` 歌词的 Wayland 悬浮显示端。
+
+从 [moekoe-mpris](https://github.com/aura-deak/moekoe-mpris) 历史版本中的
+`extras/moekoe-lyric-overlay` 拆分而来，改为独立项目：不再依赖插件宿主的
+私有 D-Bus 接口（`org.moekoe.MPRIS.Lyrics` / `org.moekoe.MPRIS.Overlay`），
+只消费 MPRIS2 标准接口。
+
+## 歌词来源
+
+任何把歌词全文放进 MPRIS Metadata `xesam:asText` 字段的播放器都能接
+（把歌词写进该字段是播放器侧惯例，非 MPRIS 规范强制行为；
+[MoeKoe MPRIS 插件](https://github.com/aura-deak/moekoe-mpris) 即照此推送，
+歌词以 LRC 或纯文本形式随 `Metadata` 到达，不联网取词）：
+
+| `xesam:asText` 内容 | 悬浮层行为 |
+| --- | --- |
+| LRC（带 `[mm:ss.xx]` 时间戳） | 按 `Position` 逐行高亮当前行 |
+| 纯文本 | 整段常驻显示 |
+| 空 / 纯音乐占位 | 隐藏 |
+
+进度定位走 MPRIS 的 `Position` 属性（播放中每 250ms 轮询）与 `Seeked`
+信号，全部为 MPRIS2 规范接口。
+
+兼容 niri、Hyprland、Sway 等支持 layer-shell 的合成器。
+
+## 依赖
+
+- `python-gobject`（PyGObject，含 GTK4 绑定）
+- `gtk4`
+- `gtk4-layer-shell`
+- `python-dbus`（托盘图标；缺失时只是没有托盘，不影响悬浮显示）
+
+Arch 系一行装齐：
+
+```bash
+sudo pacman -S python-gobject gtk4 gtk4-layer-shell python-dbus
+```
+
+没有 root 时可免密装到用户目录（脚本会自动回退到 `~/.local/lib/moekoe-layer-shell`）：
+
+```bash
+mkdir -p /tmp/g4ls ~/.local/lib/moekoe-layer-shell/typelib
+curl -fsSL -o /tmp/g4ls/p.pkg.tar.zst \
+  https://mirrors.tuna.tsinghua.edu.cn/archlinux/extra/os/x86_64/gtk4-layer-shell-1.3.0-1-x86_64.pkg.tar.zst
+bsdtar -xf /tmp/g4ls/p.pkg.tar.zst -C /tmp/g4ls
+cp -a /tmp/g4ls/usr/lib/libgtk4-layer-shell.so* ~/.local/lib/moekoe-layer-shell/
+cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
+  ~/.local/lib/moekoe-layer-shell/typelib/
+```
+
+## 用法
+
+```bash
+./moekoe-lyric-overlay                 # 底部居中悬浮显示
+./moekoe-lyric-overlay --show-track    # 歌词上方加一行曲目名
+./moekoe-lyric-overlay --dump          # 不开窗口，把当前歌词行打进终端（调试）
+./moekoe-lyric-overlay --help          # 全部选项
+```
+
+| 选项 | 默认 | 说明 |
+| --- | --- | --- |
+| `--bus-name` | `org.mpris.MediaPlayer2.MoeKoeMusic` | MPRIS 播放器总线名（接其他播放器时改这里） |
+| `--anchor` | `bottom` | 无持久化位置时的悬浮位置（`bottom` / `top`） |
+| `--margin` | `64` | 距屏幕边缘像素 |
+| `--font-size` | `28` | 原文字号（pt） |
+| `--layer` | `overlay` | `overlay`（压住一切窗口）/ `top`（普通置顶） |
+| `--show-track` | 关 | 歌词上方显示曲目名 |
+| `--no-click-through` | 穿透开 | 关闭鼠标穿透，让悬浮窗可接收右键菜单与拖动 |
+| `--no-persist` | 关 | 不读写本地配置文件 |
+| `--dump` | 关 | 调试：不建窗口，逐行打印当前歌词 |
+
+## 显示配置
+
+配置存在 `~/.config/moekoe-lyric-overlay/config.json`（本程序是唯一写入口）：
+
+- **鼠标穿透**（默认开）：悬浮窗不接收鼠标事件，点击直接落到下层窗口。
+- **拖动改位置**：关闭穿透后可直接拖动悬浮文字，松手把坐标写入配置文件
+  持久化（`position` 变为 `custom`）；删掉配置文件或加 `--no-persist`
+  即可回到默认贴边/居中。
+- **退出**：**左键单击桌面托盘里的悬浮歌词图标即可关闭**，右键则弹出
+  「退出」菜单；也可先关闭穿透，再在悬浮文字上点右键 → “退出”。
+  命令行调试可用 `pkill -f moekoe-lyric-overlay`。
+- **纯音乐抑制**：当前行为「纯音乐，请欣赏」时，悬浮窗自动隐藏。
+- 单实例：重复启动会提示“已有另一个悬浮歌词实例在运行”后退出。
+
+没有自动启动逻辑（拆分后不再由插件宿主拉起）：想要自启可自行写 systemd
+user service 或桌面自启动项，例如
+`~/.config/systemd/user/moekoe-lyric-overlay.service`：
+
+```ini
+[Unit]
+Description=Lyric overlay (MPRIS xesam:asText)
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/PATH-TO/moekoe-lyric-overlay/moekoe-lyric-overlay
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target
+```
+
+## 工作原理
+
+1. 连接会话 D-Bus，`GetAll org.mpris.MediaPlayer2.Player` 拉初始状态；
+2. 订阅 `PropertiesChanged`（`Metadata` / `PlaybackStatus`）：`Metadata` 里的
+   `xesam:asText` 变化时重新解析歌词（LRC → 按时间排序的行表）；
+3. 订阅 `Seeked` 信号并每 250ms 轮询 `Position` 属性，二分查找当前行；
+4. 播放器退出（`NameOwnerChanged`）即隐藏，重新启动后自动恢复；
+5. 当前行为纯音乐占位或开关关闭时不显示窗口；
+6. 在会话总线上注册 SNI 托盘图标（`org.kde.StatusNotifierItem` +
+   `com.canonical.dbusmenu`）：左键单击直接关闭悬浮窗，右键弹出「退出」菜单。
+
+## 故障排查
+
+```bash
+# 1. 播放器是否在 D-Bus 上、歌词是否已进 Metadata
+busctl --user get-property org.mpris.MediaPlayer2.MoeKoeMusic \
+  /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Metadata | grep -a asText
+
+# 2. 不开窗口看当前行是否在流动
+./moekoe-lyric-overlay --dump
+```
+
+- 没有歌词：确认播放器已把歌词放进 `xesam:asText`（MoeKoe 需开启 API 模式
+  并重启过、MPRIS 插件已启用且正在播放），且弹窗里歌词传输格式已配置。
+- `错误：未找到 gtk4-layer-shell`：按上面的依赖章节安装（有 root 用 pacman，没 root 用用户级装法）。
+- `错误：需要 Wayland 会话`：本程序基于 wlr-layer-shell，仅支持 Wayland（X11 请改用其他客户端）。
+
+## 与上游 moekoe-mpris 的关系
+
+上游 moekoe-mpris v3 起移除了全部私有歌词接口，只通过 `xesam:asText`
+惯例字段暴露歌词全文；此前由宿主完成的行定位、逐行推送等工作全部移到
+本项目本地完成，两边除该字段外无任何耦合。
