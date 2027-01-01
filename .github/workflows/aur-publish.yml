@@ -62,12 +62,15 @@ jobs:
           cat PKGBUILD
 
           # 无 Arch/makepkg 环境，纯 bash 生成 .SRCINFO
+          # AUR 仓库名只允许小写（pkgname=lyrics-overlay-xesam-astext），
+          # 上游项目名仍为 lyrics-overlay-xesam-asText
+          PKGNAME=$(grep -E '^pkgname=' PKGBUILD | cut -d= -f2)
           PKGVER=$(grep -E '^pkgver=' PKGBUILD | cut -d= -f2)
           PKGREL=$(grep -E '^pkgrel=' PKGBUILD | cut -d= -f2)
           PKGDESC=$(grep -E '^pkgdesc=' PKGBUILD | sed -E 's/^pkgdesc="(.*)"/\1/')
           URL=$(grep -E '^url=' PKGBUILD | sed -E 's/^url="(.*)"/\1/')
 
-          printf 'pkgbase = lyrics-overlay-xesam-asText\n' > .SRCINFO
+          printf 'pkgbase = %s\n' "$PKGNAME" > .SRCINFO
           printf '\tpkgdesc = %s\n' "$PKGDESC" >> .SRCINFO
           printf '\tpkgver = %s\n' "$PKGVER" >> .SRCINFO
           printf '\tpkgrel = %s\n' "$PKGREL" >> .SRCINFO
@@ -83,7 +86,7 @@ jobs:
           printf '\tsource = lyrics-overlay-xesam-asText-%s.tar.gz::https://github.com/aura-deak/lyrics-overlay-xesam-asText/archive/refs/tags/%s.tar.gz\n' "$PKGVER" "$TAG" >> .SRCINFO
           printf '\tsha256sums = %s\n' "$SHA256" >> .SRCINFO
           printf '\n' >> .SRCINFO
-          printf 'pkgname = lyrics-overlay-xesam-asText\n' >> .SRCINFO
+          printf 'pkgname = %s\n' "$PKGNAME" >> .SRCINFO
 
           echo "Generated .SRCINFO:"
           cat .SRCINFO
@@ -125,14 +128,14 @@ jobs:
         run: |
           set -e
           rm -rf /tmp/aur
-          if git clone ssh://aur@aur.archlinux.org/lyrics-overlay-xesam-asText.git /tmp/aur 2>&1; then
+          if git clone ssh://aur@aur.archlinux.org/lyrics-overlay-xesam-astext.git /tmp/aur 2>&1; then
             echo "Cloned existing AUR repo"
           else
             echo "AUR repo not exist or empty, initializing"
             mkdir -p /tmp/aur
             cd /tmp/aur
             git init
-            git remote add origin ssh://aur@aur.archlinux.org/lyrics-overlay-xesam-asText.git
+            git remote add origin ssh://aur@aur.archlinux.org/lyrics-overlay-xesam-astext.git
           fi
           cp "$GITHUB_WORKSPACE/PKGBUILD" /tmp/aur/PKGBUILD
           cp "$GITHUB_WORKSPACE/.SRCINFO" /tmp/aur/.SRCINFO

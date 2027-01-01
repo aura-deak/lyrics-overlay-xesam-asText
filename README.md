@@ -46,7 +46,7 @@ sudo pacman -S python-gobject gtk4 gtk4-layer-shell python-dbus
 也可以直接从 AUR 安装（发布 tag 后 CI 自动同步）：
 
 ```bash
-yay -S lyrics-overlay-xesam-asText
+yay -S lyrics-overlay-xesam-astext
 ```
 
 没有 root 时可免密装到用户目录（脚本会自动回退到 `~/.local/lib/moekoe-layer-shell`）：
