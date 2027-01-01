@@ -1,0 +1,107 @@
+name: Build and attach Arch package
+
+# 触发时机：与 deb-release.yml 一样监听 tag push，用 archlinux 容器里的
+# makepkg 按 PKGBUILD 打出 .pkg.tar.zst，作为 Release 附件上传。
+# 顺带在真实 makepkg 环境里校验 PKGBUILD 可用。
+# 也可在 Actions 页面手动触发，填目标 Release 的 tag。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to attach to (e.g. v1.0). Leave empty to use latest tag'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  arch:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      # 容器内先装 git / github-cli（base-devel 不含），一次性 -Syu 避免部分升级
+      - name: Install git and github-cli
+        run: |
+          pacman -Syu --noconfirm git github-cli
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Determine tag
+        id: version
+        run: |
+          set -e
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v1.0")
+          fi
+          VERSION="${TAG#v}"
+          # pacman 版本号不允许大写字母
+          PKGVER=$(echo "$VERSION" | tr 'A-Z' 'a-z')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "pkgver=$PKGVER" >> "$GITHUB_OUTPUT"
+          echo "Detected tag: $TAG -> pkgver: $PKGVER"
+
+      # 仓库里的 PKGBUILD 校验和可能是上一次 tag 的（aur-publish 在 tag 之后
+      # 才回写），打包前按本次 tag 的源码包重算，保证 makepkg 不因校验和挂掉
+      - name: Sync PKGBUILD to tag
+        env:
+          PKGVER: ${{ steps.version.outputs.pkgver }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -e
+          sed -i "s/^pkgver=.*/pkgver=$PKGVER/" PKGBUILD
+          sed -i "s/^pkgrel=.*/pkgrel=1/" PKGBUILD
+          TARBALL_URL="https://github.com/aura-deak/lyrics-overlay-xesam-asText/archive/refs/tags/${TAG}.tar.gz"
+          curl -fsSL -o /tmp/source.tar.gz "$TARBALL_URL"
+          SHA256=$(sha256sum /tmp/source.tar.gz | awk '{print $1}')
+          sed -i "s/^sha256sums=.*/sha256sums=('$SHA256')/" PKGBUILD
+          echo "PKGBUILD synced to $TAG (sha256 $SHA256)"
+          cat PKGBUILD
+
+      # makepkg 拒绝以 root 运行，建一个构建用户并移交工作区
+      - name: Build package with makepkg
+        run: |
+          set -euo pipefail
+          useradd -m builder
+          chown -R builder:builder .
+          # 源码包已在 PKGBUILD 指向 tag tarball，makepkg 自行下载并校验
+          su builder -c "makepkg -f --noconfirm" 2>&1 | tee /tmp/makepkg.log
+          PKGFILE=$(ls -1 *.pkg.tar.zst | head -1)
+          echo "PKGFILE=$PKGFILE" >> "$GITHUB_ENV"
+          # 验证输出写文件再截取，避免 head 截断管道触发 SIGPIPE
+          pacman -Qip "$PKGFILE" > /tmp/pkg-info.txt 2>&1 || true
+          pacman -Qlp "$PKGFILE" > /tmp/pkg-list.txt 2>&1 || true
+          head -12 /tmp/pkg-info.txt
+          grep -c ' usr/' /tmp/pkg-list.txt | xargs echo "installed files:"
+
+      - name: Attach package to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # release workflow 可能还在跑：最多等 5 分钟让 Release 出现
+          for i in $(seq 1 30); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              break
+            fi
+            echo "Release $TAG not ready yet ($i/30), waiting 10s..."
+            sleep 10
+          done
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::warning::Release $TAG not found after 5 min, creating"
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" --notes "Automated release $TAG"
+          fi
+          gh release upload "$TAG" "$PKGFILE" --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Attached $PKGFILE to release $TAG"
