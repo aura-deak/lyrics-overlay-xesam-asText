@@ -89,8 +89,11 @@ jobs:
           dpkg-deb --build --root-owner-group pkg/"$PKGNAME"
           OUT="${PKGNAME}_${PKGVER}_all.deb"
           mv "pkg/$PKGNAME.deb" "$OUT"
-          dpkg-deb --info "$OUT" | head -12
-          dpkg-deb --contents "$OUT" | head -20
+          # 验证输出写文件再截取，避免 head 截断管道触发 tar SIGPIPE 报错
+          dpkg-deb --info "$OUT" > /tmp/deb-info.txt 2>&1 || true
+          dpkg-deb --contents "$OUT" > /tmp/deb-contents.txt 2>&1 || true
+          head -12 /tmp/deb-info.txt
+          grep -c 'usr/' /tmp/deb-contents.txt | xargs echo "installed files:"
           echo "DEB=$OUT" >> "$GITHUB_ENV"
 
       - name: Attach .deb to Release
