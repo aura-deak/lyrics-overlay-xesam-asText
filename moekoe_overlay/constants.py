@@ -6,6 +6,9 @@ from pathlib import Path
 
 # ---- MPRIS ----
 DEFAULT_BUS_NAME = "org.mpris.MediaPlayer2.MoeKoeMusic"
+BUS_NAME_AUTO = "auto"           # bus_name 配置值：自动探测带歌词的播放器
+MPRIS_NAME_PREFIX = "org.mpris.MediaPlayer2."
+PROBE_DEBOUNCE_MS = 400          # 探测去抖：播放器上下线风暴时只探一次
 OBJECT_PATH = "/org/mpris/MediaPlayer2"
 IFACE_PLAYER = "org.mpris.MediaPlayer2.Player"
 IFACE_PROPS = "org.freedesktop.DBus.Properties"
@@ -43,12 +46,12 @@ SETTINGS_KEYS = (
     "font_size", "margin", "position", "layer", "bus_name",
 )
 
-# 各键在 D-Bus a{sv} 里的 Variant 签名（x/y 为只读展示，同样走该表）
+# 各键在 D-Bus a{sv} 里的 Variant 签名（x/y / active_bus 为只读展示，同样走该表）
 VARIANT_SIG = {
     "enabled": "b", "show_track": "b", "click_through": "b",
     "opacity": "d", "scale": "d",
     "font_size": "i", "margin": "i", "x": "i", "y": "i",
-    "position": "s", "layer": "s", "bus_name": "s",
+    "position": "s", "layer": "s", "bus_name": "s", "active_bus": "s",
 }
 
 CONFIG_DIR = Path(os.environ.get(

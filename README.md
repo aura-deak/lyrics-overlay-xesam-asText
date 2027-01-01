@@ -12,7 +12,12 @@ MPRIS `xesam:asText` 歌词的 Wayland 悬浮显示端。
 任何把歌词全文放进 MPRIS Metadata `xesam:asText` 字段的播放器都能接
 （把歌词写进该字段是播放器侧惯例，非 MPRIS 规范强制行为；
 [MoeKoe MPRIS 插件](https://github.com/aura-deak/moekoe-mpris) 即照此推送，
-歌词以 LRC 或纯文本形式随 `Metadata` 到达，不联网取词）：
+歌词以 LRC 或纯文本形式随 `Metadata` 到达，不联网取词）。
+
+**歌词源探测（默认）**：`bus_name` 配置为 `auto` 时，自动扫描会话总线上
+所有 `org.mpris.MediaPlayer2.*`，选第一个歌词非空的播放器作为歌词源；
+其下线、或有新播放器上线时自动重新探测（去抖 400ms），无需手动指定。
+手动在设置界面或 `--bus-name` 锁定某个总线名则不做探测，固定接该播放器。：
 
 | `xesam:asText` 内容 | 悬浮层行为 |
 | --- | --- |
@@ -62,7 +67,7 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
 
 | 选项 | 默认 | 说明 |
 | --- | --- | --- |
-| `--bus-name` | 配置 `bus_name` | MPRIS 播放器总线名（接其他播放器时改这里） |
+| `--bus-name` | 配置 `bus_name`（`auto`） | 手动锁定 MPRIS 总线名；默认自动探测带歌词的播放器 |
 | `--anchor` | `bottom` | 无持久化位置时的悬浮位置（`bottom` / `top`） |
 | `--margin` | 配置 `margin` | 距屏幕边缘像素 |
 | `--font-size` | 配置 `font_size` | 基础字号（pt） |
@@ -81,7 +86,8 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
 
 设置窗口是独立进程（libadwaita），也能从**托盘右键菜单**或**悬浮窗右键
 菜单**的「设置…」打开。可调项：显示开关、曲目名、鼠标穿透、背景不透明度、
-整体缩放、基础字号、边距、预设位置、层级、MPRIS 播放器总线名。
+整体缩放、基础字号、边距、预设位置、层级、歌词源（自动探测 / 手动锁定
+总线名，界面显示当前探测到的源）。
 
 - **悬浮歌词运行中**：设置窗口顶部显示「已连接」，每次改动通过会话总线
   接口 `org.moekoe.LyricOverlay.Control` 实时生效（含切换播放器总线名），

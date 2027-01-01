@@ -18,8 +18,8 @@ Adw.init()
 
 from moekoe_overlay.config import load_config, save_config
 from moekoe_overlay.constants import (
+    BUS_NAME_AUTO,
     CUSTOM_POSITION,
-    DEFAULT_BUS_NAME,
     DEFAULT_CLICK_THROUGH,
     DEFAULT_FONT_SIZE,
     DEFAULT_LAYER,
@@ -51,7 +51,7 @@ DEFAULTS = {
     "margin": DEFAULT_MARGIN,
     "position": DEFAULT_POSITION,
     "layer": DEFAULT_LAYER,
-    "bus_name": DEFAULT_BUS_NAME,
+    "bus_name": BUS_NAME_AUTO,
 }
 
 POSITION_KEYS = list(POSITIONS)
@@ -104,6 +104,8 @@ class SettingsApp:
             self.values = {k: cfg.get(k, DEFAULTS[k]) for k in SETTINGS_KEYS}
             self.values["x"] = int(cfg.get("x", 0) or 0)
             self.values["y"] = int(cfg.get("y", 0) or 0)
+            # 未运行时不知道探测结果；如果配置是 auto，展示成未连接状态
+            self.values.setdefault("active_bus", "")
 
     def _push(self, updates):
         if not updates:
@@ -130,6 +132,16 @@ class SettingsApp:
                 self._set_widget(key, value)
             if "position" in changed:
                 self._update_custom_note()
+            if "active_bus" in changed:
+                self._update_source_row()
+            if "bus_name" in changed:
+                self._update_bus_hint()
+                self.widgets["bus_name"].set_sensitive(
+                    self.values["bus_name"] != BUS_NAME_AUTO)
+                mode = self.widgets["source_mode"]
+                want = 0 if self.values["bus_name"] == BUS_NAME_AUTO else 1
+                if mode.get_selected() != want:
+                    mode.set_selected(want)
         finally:
             self._syncing = False
 
@@ -253,7 +265,7 @@ class SettingsApp:
         page.add(pos_group)
 
         # ---- 高级 ----
-        adv_group = Adw.PreferencesGroup(title="高级")
+        adv_group = Adw.PreferencesGroup(title="歌词源")
 
         combo = Adw.ComboRow(title="层级")
         combo.set_model(Gtk.StringList.new(
@@ -263,16 +275,29 @@ class SettingsApp:
         self.widgets["layer"] = combo
         adv_group.add(combo)
 
+        # 当前生效的歌词源（只读，来自 active_bus）
+        self.source_row = Adw.ActionRow(title="当前歌词源")
+        self._update_source_row()
+        adv_group.add(self.source_row)
+
+        combo = Adw.ComboRow(title="选择方式")
+        combo.set_model(Gtk.StringList.new(
+            ["自动探测（推荐）", "手动指定总线名"]))
+        combo.set_selected(0 if self.values["bus_name"] == BUS_NAME_AUTO else 1)
+        combo.connect("notify::selected", self._on_source_mode_selected)
+        self.widgets["source_mode"] = combo
+        adv_group.add(combo)
+
         entry = Adw.EntryRow(title="MPRIS 播放器总线名")
         entry.set_text(str(self.values["bus_name"]))
         entry.connect("changed", self._on_bus_name_changed)
+        entry.set_sensitive(self.values["bus_name"] != BUS_NAME_AUTO)
         self.widgets["bus_name"] = entry
         adv_group.add(entry)
 
-        hint = Adw.ActionRow()
-        hint.set_title("接其他播放器时改总线名")
-        hint.add_css_class("dim-label")
-        adv_group.add(hint)
+        self.bus_hint = Adw.ActionRow()
+        self._update_bus_hint()
+        adv_group.add(self.bus_hint)
 
         page.add(adv_group)
 
@@ -306,6 +331,8 @@ class SettingsApp:
                 widget.set_selected(POSITION_KEYS.index(value))
             elif key == "layer" and value in LAYER_KEYS:
                 widget.set_selected(LAYER_KEYS.index(value))
+            elif key == "source_mode":
+                widget.set_selected(0 if value == BUS_NAME_AUTO else 1)
         elif isinstance(widget, Adw.EntryRow):
             widget.set_text(str(value))
 
@@ -325,8 +352,22 @@ class SettingsApp:
     def _on_layer_selected(self, row, *_p):
         self._on_change("layer", LAYER_KEYS[row.get_selected()])
 
+    def _on_source_mode_selected(self, row, *_p):
+        if row.get_selected() == 0:
+            self._on_change("bus_name", BUS_NAME_AUTO)
+            self.widgets["bus_name"].set_sensitive(False)
+        else:
+            # 切手动：预填当前探测到的源，避免空值
+            current = (self.values.get("active_bus")
+                       or "org.mpris.MediaPlayer2.MoeKoeMusic")
+            self.widgets["bus_name"].set_sensitive(True)
+            if self.widgets["bus_name"].get_text() != current:
+                self.widgets["bus_name"].set_text(current)
+            else:
+                self._on_change("bus_name", current)
+
     def _on_bus_name_changed(self, entry):
-        if self._syncing:
+        if self._syncing or self.values.get("bus_name") == BUS_NAME_AUTO:
             return
         if self._bus_entry_timer is not None:
             GLib.source_remove(self._bus_entry_timer)
@@ -338,6 +379,24 @@ class SettingsApp:
         if name and name != self.values.get("bus_name"):
             self._on_change("bus_name", name)
         return GLib.SOURCE_REMOVE
+
+    def _update_source_row(self):
+        active = self.values.get("active_bus") or ""
+        if active:
+            self.source_row.set_title("当前歌词源：%s" % active)
+            self.source_row.set_subtitle("自动探测 = 第一个歌词非空的 MPRIS 播放器；"
+                                         "其下线后自动切换")
+        else:
+            self.source_row.set_title("当前歌词源：未找到")
+            self.source_row.set_subtitle("还没有检测到带歌词的 MPRIS 播放器，"
+                                         "等待中")
+
+    def _update_bus_hint(self):
+        if self.values.get("bus_name") == BUS_NAME_AUTO:
+            self.bus_hint.set_title("自动探测：所有 MPRIS 播放器里第一个"
+                                    "带歌词的")
+        else:
+            self.bus_hint.set_title("手动锁定：%s" % self.values.get("bus_name"))
 
     def _update_custom_note(self):
         if self.values.get("position") == CUSTOM_POSITION:

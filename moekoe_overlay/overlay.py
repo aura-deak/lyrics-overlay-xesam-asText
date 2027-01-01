@@ -1,6 +1,10 @@
 # -*- coding: utf-8 -*-
 """悬浮窗本体：MPRIS 监听 + layer-shell 窗口 + D-Bus 控制接口 + 托盘。
 
+歌词源：bus_name 配置为 "auto"（默认）时探测会话总线上的 MPRIS 播放器，
+选第一个 xesam:asText 非空的作为歌词源（active_bus）；播放器上线/下线
+自动重探（去抖）。手动指定总线名则锁定该源不做探测。
+
 设置窗口（settings_app，独立进程）通过会话总线上 OVERLAY_IFACE 的
 SetProperties/GetProperties 实时读写这里的运行状态；每次改动写回本地
 配置文件（拖动悬浮窗也一样），并用 Changed 信号通知设置窗口回同步。
@@ -14,6 +18,7 @@ from pathlib import Path
 
 from moekoe_overlay.config import load_config, save_config
 from moekoe_overlay.constants import (
+    BUS_NAME_AUTO,
     CUSTOM_POSITION,
     DEFAULT_BUS_NAME,
     DEFAULT_CLICK_THROUGH,
@@ -29,11 +34,13 @@ from moekoe_overlay.constants import (
     IFACE_PROPS,
     INSTRUMENTAL_MARKERS,
     MARGIN_MAX,
+    MPRIS_NAME_PREFIX,
     OBJECT_PATH,
     OVERLAY_BUS_NAME,
     OVERLAY_IFACE,
     OVERLAY_OBJECT_PATH,
     POSITIONS,
+    PROBE_DEBOUNCE_MS,
     SCALE_MAX,
     SCALE_MIN,
     SETTINGS_KEYS,
@@ -93,10 +100,13 @@ class Overlay:
         self.margin = int(clamp(cfg.get("margin", DEFAULT_MARGIN), 0, MARGIN_MAX))
         self.layer = (cfg.get("layer") if cfg.get("layer") in ("overlay", "top")
                       else DEFAULT_LAYER)
-        self.bus_name = str(cfg.get("bus_name") or DEFAULT_BUS_NAME)
-        # 命令行参数覆盖同名配置
-        if args.bus_name:
-            self.bus_name = args.bus_name
+        # bus_name: "auto" = 探测带歌词的播放器；否则手动锁定一个总线名。
+        # self.bus_name 存配置值，self.active_bus 存实际使用的总线名。
+        cfg_bus = str(cfg.get("bus_name") or BUS_NAME_AUTO).strip()
+        if args.bus_name:            # 命令行参数覆盖同名配置
+            cfg_bus = args.bus_name.strip()
+        self.bus_name = cfg_bus or BUS_NAME_AUTO
+        self.active_bus = self.bus_name  # 探测后更新；手动模式等于 bus_name
         if args.margin is not None:
             self.margin = int(clamp(args.margin, 0, MARGIN_MAX))
         if args.font_size is not None:
@@ -117,7 +127,8 @@ class Overlay:
         self.pos_y = int(cfg.get("y", 0) or 0)
         self._drag_origin = None     # 拖动开始时窗口的绝对左上角
         self._render_key = None      # 上次实际渲染的内容（去重，防 tick 闪烁）
-        self._sig_ids = []           # MPRIS 订阅 id（换 bus_name 时退订重订）
+        self._sig_ids = []           # MPRIS 订阅 id（换歌词源时退订重订）
+        self._probe_timer = None     # 探测去抖定时器
         self.css_provider = None
         self.window = None
         self.tray = None
@@ -142,9 +153,9 @@ class Overlay:
             self._build_ui()
             self.tray, self.tray_name = start_tray(self.quit, self._launch_settings)
 
-        self._subscribe_player()
+        self._subscribe_watchers()
 
-        self.fetch_initial()
+        self._probe_source()   # 探测歌词源（auto 模式）或锁定手动总线名
         self.render()
 
         # 心跳：定期读 Position 推进当前行（MPRIS Position 是属性不是信号，
@@ -197,6 +208,7 @@ class Overlay:
             "position": self.position,
             "layer": self.layer,
             "bus_name": self.bus_name,
+            "active_bus": self.active_bus or "",   # 只读展示：当前歌词源
             "x": self.pos_x,   # 只读展示：拖动自定义位置的坐标
             "y": self.pos_y,
         }
@@ -227,6 +239,7 @@ class Overlay:
                     continue
                 if key == "bus_name" and not value.strip():
                     continue
+                value = value.strip()
             else:
                 continue
             applied[key] = value
@@ -255,7 +268,8 @@ class Overlay:
         if "enabled" in applied:
             self.render()
         if "bus_name" in applied:
-            self._rebind_player()
+            # auto ⇄ 手动切换或手动改名：立即重新探测/锁定歌词源
+            self._probe_source()
 
         self._persist(**applied)
         self._emit_changed(applied)
@@ -284,30 +298,119 @@ class Overlay:
             cwd=proj_root, env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # ---------------- MPRIS 订阅 ----------------
+    # ---------------- MPRIS 订阅与歌词源探测 ----------------
 
     def _subscribe_player(self):
+        """按当前生效总线名（self.active_bus）订阅 MPRIS 信号。"""
         # 订阅 Player 属性变化：Metadata（含歌词全文）/ PlaybackStatus
         self._sig_ids.append(self.bus.signal_subscribe(
-            self.bus_name, IFACE_PROPS, "PropertiesChanged",
+            self.active_bus, IFACE_PROPS, "PropertiesChanged",
             OBJECT_PATH, IFACE_PLAYER, 0, self._on_player_props, None))
         # 拖动/seek 不一定触发 PropertiesChanged，单独订阅 Seeked 信号
         self._sig_ids.append(self.bus.signal_subscribe(
-            self.bus_name, IFACE_PLAYER, "Seeked",
+            self.active_bus, IFACE_PLAYER, "Seeked",
             OBJECT_PATH, None, 0, self._on_seeked, None))
+
+    def _subscribe_watchers(self):
+        """一次性订阅：MPRIS 名字上下线（探测触发器）。
+
+        走 DBus 自身的 NameOwnerChanged，不按 bus_name 过滤（auto 模式要
+        看见任何 MPRIS 播放器上线）。回调里自行过滤前缀。
+        """
         self._sig_ids.append(self.bus.signal_subscribe(
             None, "org.freedesktop.DBus", "NameOwnerChanged",
-            "/org/freedesktop/DBus", self.bus_name, 0,
+            "/org/freedesktop/DBus", None, 0,
             self._on_name_owner, None))
 
+    def _probe_has_lyrics(self, bus_name):
+        """探测一个 MPRIS 播放器当前是否有歌词（xesam:asText 非空）。"""
+        from gi.repository import Gio, GLib
+
+        try:
+            result = self.bus.call_sync(
+                bus_name, OBJECT_PATH, IFACE_PROPS,
+                "Get", GLib.Variant("(ss)", (IFACE_PLAYER, "Metadata")),
+                GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 800, None)
+            meta = deep_unpack(result.unpack()[0], GLib)
+            if not isinstance(meta, dict):
+                return False
+            return bool(str(meta.get("xesam:asText") or "").strip())
+        except Exception:  # noqa: BLE001 - 不在线/不支持就当没有
+            return False
+
+    def _list_mpris_names(self):
+        """列出会话总线上所有 MPRIS 播放器总线名。"""
+        from gi.repository import Gio, GLib
+
+        try:
+            result = self.bus.call_sync(
+                "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                "org.freedesktop.DBus", "ListNames", None,
+                GLib.VariantType("(as)"), Gio.DBusCallFlags.NONE, 2000, None)
+            names = result.unpack()[0]
+        except GLib.Error:
+            return []
+        return [n for n in names if n.startswith(MPRIS_NAME_PREFIX)]
+
+    def _probe_source(self):
+        """探测带歌词的播放器并切换 active_bus；找不到时置空等待。
+
+        手动模式（bus_name != auto）只锁定该总线名本身，不探测。
+        """
+        from gi.repository import GLib
+
+        if self.bus_name != BUS_NAME_AUTO:
+            chosen = self.bus_name
+        else:
+            chosen = None
+            # 先记住已知的 MPRIS 播放器，逐个问有没有歌词
+            for name in sorted(self._list_mpris_names()):
+                if self._probe_has_lyrics(name):
+                    chosen = name
+                    break
+        if chosen == self.active_bus:
+            return
+        self.active_bus = chosen
+        self._rebind_player()
+
+    def _schedule_probe(self):
+        """探测去抖：播放器上下线风暴时只探一次。"""
+        from gi.repository import GLib
+
+        if self._probe_timer is not None:
+            return
+        self._probe_timer = GLib.timeout_add(PROBE_DEBOUNCE_MS, self._do_probe)
+
+    def _do_probe(self):
+        from gi.repository import GLib
+
+        self._probe_timer = None
+        self._probe_source()
+        return GLib.SOURCE_REMOVE
+
     def _rebind_player(self):
-        """播放器总线名变更：退订旧订阅，重新拉初始状态。"""
+        """歌词源变更：退订旧订阅，重新拉初始状态。
+
+        active_bus 为 None（auto 模式下暂时没有带歌词的播放器）时只清空
+        歌词状态并隐藏，不订阅。
+        """
         for sig_id in self._sig_ids:
             try:
                 self.bus.signal_unsubscribe(sig_id)
             except Exception:  # noqa: BLE001 - 已失效的订阅直接忽略
                 pass
         self._sig_ids = []
+        self.lyrics_lines = None
+        self.lyrics_plain = ""
+        self._raw_as_text = ""
+        self.playback = "Stopped"
+        self.track_text = ""
+        self.trackid = None
+        self.position_s = 0.0
+        self._emit_changed({"active_bus": self.active_bus or ""})
+        if self.active_bus is None:
+            self.render()
+            return
         self._subscribe_player()
         self.fetch_initial()
         self.render()
@@ -318,7 +421,7 @@ class Overlay:
         from gi.repository import Gio, GLib
 
         result = self.bus.call_sync(
-            self.bus_name, OBJECT_PATH, IFACE_PROPS,
+            self.active_bus, OBJECT_PATH, IFACE_PROPS,
             "GetAll", GLib.Variant("(s)", (iface,)),
             GLib.VariantType("(a{sv})"), Gio.DBusCallFlags.NONE, 3000, None)
         return {k: deep_unpack(v, GLib) for k, v in result.unpack()[0].items()}
@@ -329,7 +432,7 @@ class Overlay:
 
         try:
             result = self.bus.call_sync(
-                self.bus_name, OBJECT_PATH, IFACE_PROPS,
+                self.active_bus, OBJECT_PATH, IFACE_PROPS,
                 "Get", GLib.Variant("(ss)", (IFACE_PLAYER, "Position")),
                 GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, 1000, None)
         except GLib.Error:
@@ -340,6 +443,8 @@ class Overlay:
             return None
 
     def fetch_initial(self):
+        if self.active_bus is None:
+            return
         try:
             player = self._get_all(IFACE_PLAYER)
         except Exception:  # noqa: BLE001 - 播放器还没起，等 NameOwnerChanged
@@ -375,16 +480,24 @@ class Overlay:
             self.render()
 
     def _on_name_owner(self, _bus, _sender, _path, _iface, _signal, params, _user):
-        _name, _old_owner, new_owner = params.unpack()
+        name, old_owner, new_owner = params.unpack()
+        # 只关心 MPRIS 播放器（探测触发器）；非 MPRIS 名字直接忽略
+        if not name.startswith(MPRIS_NAME_PREFIX):
+            return
         if not new_owner:
-            self.lyrics_lines = None
-            self.lyrics_plain = ""
-            self._raw_as_text = ""
-            self.playback = "Stopped"
-            self.render()
-        elif not _old_owner:
-            self.fetch_initial()
-            self.render()
+            if name == self.active_bus:
+                # 当前歌词源下线 → 清空并重新探测
+                self.lyrics_lines = None
+                self.lyrics_plain = ""
+                self._raw_as_text = ""
+                self.playback = "Stopped"
+                self.render()
+                self._schedule_probe()
+            # 非当前源的播放器下线不影响
+        elif not old_owner:
+            # 有播放器上线 → 去抖后重探（auto 模式）；手动模式也探一次
+            # （如果锁定的源恰好这时才上线，正好接上）
+            self._schedule_probe()
 
     def _apply_metadata(self, variant):
         """从 Metadata 取歌词全文与曲目名；歌词内容变化时重新解析。"""
@@ -435,7 +548,8 @@ class Overlay:
 
     def _tick(self):
         """心跳：播放中定期读 Position，重定位当前行。"""
-        if self.playback == "Playing" and (self.lyrics_lines or self.lyrics_plain):
+        if (self.active_bus and self.playback == "Playing"
+                and (self.lyrics_lines or self.lyrics_plain)):
             position = self._get_position()
             if position is not None:
                 self.position_s = position

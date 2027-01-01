@@ -7,7 +7,7 @@
 
 import argparse
 
-from moekoe_overlay.constants import DEFAULT_BUS_NAME
+from moekoe_overlay.constants import BUS_NAME_AUTO
 
 
 def parse_args():
@@ -16,8 +16,8 @@ def parse_args():
         description="MPRIS xesam:asText 歌词的 Wayland 悬浮显示端",
     )
     parser.add_argument("--bus-name", default=None,
-                        help="MPRIS 播放器总线名（默认取配置 bus_name，缺省 %s；重启生效）"
-                             % DEFAULT_BUS_NAME)
+                        help="MPRIS 播放器总线名（手动锁定歌词源；默认走配置 "
+                             "bus_name，配置为 auto 时自动探测带歌词的播放器）")
     parser.add_argument("--anchor", choices=("bottom", "top"), default=None,
                         help="无持久化位置时的悬浮位置（bottom/top）")
     parser.add_argument("--margin", type=int, default=None,
