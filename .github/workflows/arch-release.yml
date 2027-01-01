@@ -86,7 +86,7 @@ jobs:
           pacman -Qip "$PKGFILE" > /tmp/pkg-info.txt 2>&1 || true
           pacman -Qlp "$PKGFILE" > /tmp/pkg-list.txt 2>&1 || true
           head -12 /tmp/pkg-info.txt
-          grep -c ' usr/' /tmp/pkg-list.txt | xargs echo "installed files:"
+          grep -c 'usr/' /tmp/pkg-list.txt | xargs echo "installed files:"
 
       - name: Attach package to Release
         env:
