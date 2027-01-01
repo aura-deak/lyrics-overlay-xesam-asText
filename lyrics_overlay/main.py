@@ -3,16 +3,16 @@
 
 import sys
 
-from moekoe_overlay.cli import parse_args
-from moekoe_overlay.layer_shell import prepare_layer_shell
-from moekoe_overlay.util import install_sigint
+from lyrics_overlay.cli import parse_args
+from lyrics_overlay.layer_shell import prepare_layer_shell
+from lyrics_overlay.util import install_sigint
 
 
 def main():
     args = parse_args()
 
     if args.settings:
-        from moekoe_overlay.settings_app import run
+        from lyrics_overlay.settings_app import run
 
         return run()
 
@@ -36,7 +36,7 @@ def main():
     if args.dump:
         print("监听 MPRIS xesam:asText 歌词（--dump，Ctrl+C 退出）", flush=True)
 
-    from moekoe_overlay.overlay import Overlay
+    from lyrics_overlay.overlay import Overlay
 
     Overlay(args, loop, use_ui)
     install_sigint(loop)

@@ -8,7 +8,8 @@ import base64
 import os
 import time
 
-from moekoe_overlay.constants import (
+from lyrics_overlay.constants import (
+    APP_ID,
     SNI_IFACE,
     SNI_MENU_IFACE,
     SNI_OBJECT_PATH,
@@ -81,7 +82,7 @@ if _HAVE_DBUS_PYTHON:
             return dbus.Dictionary(
                 {
                     "Category": dbus.String("ApplicationStatus"),
-                    "Id": dbus.String("moekoe-lyric-overlay"),
+                    "Id": dbus.String(APP_ID),
                     "Title": dbus.String("MPRIS 歌词"),
                     "Status": dbus.String("Active"),
                     # ItemIsMenu=False：左键直接触发 Activate（关闭悬浮窗），
@@ -90,7 +91,7 @@ if _HAVE_DBUS_PYTHON:
                     "Menu": dbus.ObjectPath(SNI_OBJECT_PATH),
                     "ToolTip": dbus.Struct(
                         (
-                            dbus.String("moekoe-lyric-overlay"),
+                            dbus.String(APP_ID),
                             dbus.Array([], signature="(iiay)"),
                             dbus.String("MPRIS 歌词"),
                             dbus.String("点击关闭悬浮歌词；右键有设置与退出"),

@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""配置文件读写：~/.config/moekoe-lyric-overlay/config.json。"""
+"""配置文件读写：~/.config/lyrics-overlay-xesam-asText/config.json。"""
 
 import json
 
-from moekoe_overlay.constants import CONFIG_DIR, CONFIG_FILE
+from lyrics_overlay.constants import CONFIG_DIR, CONFIG_FILE
 
 
 def load_config():

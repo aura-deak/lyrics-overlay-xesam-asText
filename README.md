@@ -1,9 +1,9 @@
-# moekoe-lyric-overlay
+# lyrics-overlay-xesam-asText
 
 MPRIS `xesam:asText` 歌词的 Wayland 悬浮显示端。
 
 从 [moekoe-mpris](https://github.com/aura-deak/moekoe-mpris) 历史版本中的
-`extras/moekoe-lyric-overlay` 拆分而来，改为独立项目：不再依赖插件宿主的
+`extras/lyrics-overlay-xesam-asText` 拆分而来，改为独立项目：不再依赖插件宿主的
 私有 D-Bus 接口（`org.moekoe.MPRIS.Lyrics` / `org.moekoe.MPRIS.Overlay`），
 只消费 MPRIS2 标准接口。
 
@@ -58,11 +58,11 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
 ## 用法
 
 ```bash
-./moekoe-lyric-overlay                 # 底部居中悬浮显示
-./moekoe-lyric-overlay --settings      # 打开图形化设置窗口
-./moekoe-lyric-overlay --show-track    # 歌词上方加一行曲目名
-./moekoe-lyric-overlay --dump          # 不开窗口，把当前歌词行打进终端（调试）
-./moekoe-lyric-overlay --help          # 全部选项
+./lyrics-overlay-xesam-asText                 # 底部居中悬浮显示
+./lyrics-overlay-xesam-asText --settings      # 打开图形化设置窗口
+./lyrics-overlay-xesam-asText --show-track    # 歌词上方加一行曲目名
+./lyrics-overlay-xesam-asText --dump          # 不开窗口，把当前歌词行打进终端（调试）
+./lyrics-overlay-xesam-asText --help          # 全部选项
 ```
 
 | 选项 | 默认 | 说明 |
@@ -81,24 +81,24 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
 ## 图形化设置
 
 ```bash
-./moekoe-lyric-overlay --settings
+./lyrics-overlay-xesam-asText --settings
 ```
 
 设置窗口是独立进程（libadwaita），也能从**托盘右键菜单**或**悬浮窗右键
 菜单**的「设置…」打开。可调项：开机自启动（XDG autostart，写入
-`~/.config/autostart/moekoe-lyric-overlay.desktop`）、显示开关、曲目名、
+`~/.config/autostart/lyrics-overlay-xesam-asText.desktop`）、显示开关、曲目名、
 鼠标穿透、背景不透明度、整体缩放、基础字号、边距、预设位置、层级、
 歌词源（自动探测 / 手动锁定总线名，界面显示当前探测到的源）。
 
 - **悬浮歌词运行中**：设置窗口顶部显示「已连接」，每次改动通过会话总线
-  接口 `org.moekoe.LyricOverlay.Control` 实时生效（含切换播放器总线名），
+  接口 `org.xesam.LyricOverlay.Control` 实时生效（含切换播放器总线名），
   并写入配置文件持久化；拖动悬浮窗改位置也会回同步到设置界面。
 - **未运行**：只写配置文件，下次启动生效，窗口顶部有提示。
 - **恢复默认**：底部「恢复全部设置为默认值」一键复位全部设置项。
 
 ## 显示配置
 
-配置存在 `~/.config/moekoe-lyric-overlay/config.json`（本程序是唯一写入口）：
+配置存在 `~/.config/lyrics-overlay-xesam-asText/config.json`（本程序是唯一写入口）：
 
 - **鼠标穿透**（默认开）：悬浮窗不接收鼠标事件，点击直接落到下层窗口。
 - **拖动改位置**：关闭穿透后可直接拖动悬浮文字，松手把坐标写入配置文件
@@ -106,14 +106,14 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
   即可回到默认贴边/居中。
 - **退出**：**左键单击桌面托盘里的悬浮歌词图标即可关闭**，右键则弹出
   「退出」菜单；也可先关闭穿透，再在悬浮文字上点右键 → “退出”。
-  命令行调试可用 `pkill -f moekoe-lyric-overlay`。
+  命令行调试可用 `pkill -f lyrics-overlay-xesam-asText`。
 - **纯音乐抑制**：当前行为「纯音乐，请欣赏」时，悬浮窗自动隐藏。
 - 单实例：重复启动会提示“已有另一个悬浮歌词实例在运行”后退出。
 
 没有自动启动逻辑时想要自启，可在设置界面打开「开机自启动」（即下方
 所述的 XDG autostart 项）；也可以自行写 systemd
 user service 或桌面自启动项，例如
-`~/.config/systemd/user/moekoe-lyric-overlay.service`：
+`~/.config/systemd/user/lyrics-overlay-xesam-asText.service`：
 
 ```ini
 [Unit]
@@ -121,7 +121,7 @@ Description=Lyric overlay (MPRIS xesam:asText)
 After=graphical-session.target
 
 [Service]
-ExecStart=%h/PATH-TO/moekoe-lyric-overlay/moekoe-lyric-overlay
+ExecStart=%h/PATH-TO/lyrics-overlay-xesam-asText/lyrics-overlay-xesam-asText
 Restart=on-failure
 
 [Install]
@@ -148,7 +148,7 @@ busctl --user get-property org.mpris.MediaPlayer2.MoeKoeMusic \
   /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Metadata | grep -a asText
 
 # 2. 不开窗口看当前行是否在流动
-./moekoe-lyric-overlay --dump
+./lyrics-overlay-xesam-asText --dump
 ```
 
 - 没有歌词：确认播放器已把歌词放进 `xesam:asText`（MoeKoe 需开启 API 模式

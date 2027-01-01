@@ -14,11 +14,11 @@ IFACE_PLAYER = "org.mpris.MediaPlayer2.Player"
 IFACE_PROPS = "org.freedesktop.DBus.Properties"
 
 # ---- 悬浮窗控制接口（设置窗口 ↔ 运行中的悬浮窗）----
-# 总线名可用环境变量 MOEKOE_OVERLAY_BUS 覆盖（多实例/测试用）
+# 总线名可用环境变量 LYRICS_OVERLAY_BUS 覆盖（多实例/测试用）
 OVERLAY_BUS_NAME = os.environ.get(
-    "MOEKOE_OVERLAY_BUS", "org.moekoe.LyricOverlay")
-OVERLAY_OBJECT_PATH = "/org/moekoe/LyricOverlay"
-OVERLAY_IFACE = "org.moekoe.LyricOverlay.Control"
+    "LYRICS_OVERLAY_BUS", "org.xesam.LyricOverlay")
+OVERLAY_OBJECT_PATH = "/org/xesam/LyricOverlay"
+OVERLAY_IFACE = "org.xesam.LyricOverlay.Control"
 
 # ---- 显示配置 ----
 POSITIONS = (
@@ -54,8 +54,9 @@ VARIANT_SIG = {
     "position": "s", "layer": "s", "bus_name": "s", "active_bus": "s",
 }
 
+APP_ID = "lyrics-overlay-xesam-asText"
 CONFIG_DIR = Path(os.environ.get(
-    "XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "moekoe-lyric-overlay"
+    "XDG_CONFIG_HOME", str(Path.home() / ".config"))) / APP_ID
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 # 纯音乐占位歌词（网易云/KRC 常用）——当前行是这个值时悬浮窗不显示

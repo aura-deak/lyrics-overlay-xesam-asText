@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""设置窗口（独立进程，`moekoe-lyric-overlay --settings` 或托盘菜单打开）。
+"""设置窗口（独立进程，`lyrics-overlay-xesam-asText --settings` 或托盘菜单打开）。
 
 libadwaita PreferencesWindow，行式布局。与运行中的悬浮窗通过会话总线上的
-org.moekoe.LyricOverlay.Control 通信：每次改动立即 SetProperties 实时生效，
+org.xesam.LyricOverlay.Control 通信：每次改动立即 SetProperties 实时生效，
 同时写入配置文件持久化；悬浮窗侧的改动（如拖动位置）通过 Changed 信号回
 同步到界面。悬浮窗未运行时只写配置文件，下次启动生效。
 """
@@ -16,9 +16,9 @@ from gi.repository import Adw, Gio, GLib, Gtk
 
 Adw.init()
 
-from moekoe_overlay.autostart import desktop_file_path, is_enabled, enable as autostart_enable, disable as autostart_disable
-from moekoe_overlay.config import load_config, save_config
-from moekoe_overlay.constants import (
+from lyrics_overlay.autostart import desktop_file_path, is_enabled, enable as autostart_enable, disable as autostart_disable
+from lyrics_overlay.config import load_config, save_config
+from lyrics_overlay.constants import (
     BUS_NAME_AUTO,
     CUSTOM_POSITION,
     DEFAULT_CLICK_THROUGH,
@@ -40,7 +40,7 @@ from moekoe_overlay.constants import (
     SETTINGS_KEYS,
     VARIANT_SIG,
 )
-from moekoe_overlay.util import install_sigint
+from lyrics_overlay.util import install_sigint
 
 DEFAULTS = {
     "enabled": True,

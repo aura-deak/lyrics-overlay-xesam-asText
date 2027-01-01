@@ -4,7 +4,7 @@
 import ctypes
 import os
 
-from moekoe_overlay.constants import LOCAL_LAYER_DIR, SYSTEM_TYPELIB
+from lyrics_overlay.constants import LOCAL_LAYER_DIR, SYSTEM_TYPELIB
 
 
 def prepare_layer_shell():

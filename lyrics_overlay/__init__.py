@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""moekoe-lyric-overlay —— xesam:asText 歌词的 Wayland 悬浮显示端（实现包）。
+"""lyrics-overlay-xesam-asText —— xesam:asText 歌词的 Wayland 悬浮显示端（实现包）。
 
 独立项目，只消费 MPRIS2 接口，不依赖任何私有 D-Bus 接口。
 歌词来源是 MPRIS Metadata 里的 xesam:asText（把歌词全文放进该字段是
@@ -10,7 +10,7 @@
   main          进程入口（--settings 时分支到 settings_app）
   cli           命令行参数
   constants     共享常量与默认值
-  config        配置文件读写（~/.config/moekoe-lyric-overlay/config.json）
+  config        配置文件读写（~/.config/lyrics-overlay-xesam-asText/config.json）
   lrc           LRC 解析与当前行定位
   util          小工具（clamp / deep_unpack / install_sigint）
   layer_shell   gtk4-layer-shell 缺失时的用户级回退加载
@@ -21,6 +21,6 @@
 依赖：python-gobject、gtk4、gtk4-layer-shell（见同目录 README）
 """
 
-from moekoe_overlay.main import main
+from lyrics_overlay.main import main
 
 __all__ = ["main"]

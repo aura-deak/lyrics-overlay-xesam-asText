@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""lyrics-overlay-xesam-asText 启动器：实现拆分在同目录 lyrics_overlay/ 包里。
+
+  lyrics-overlay-xesam-asText             起悬浮歌词窗口
+  lyrics-overlay-xesam-asText --settings  打开设置窗口（悬浮窗运行中可实时生效）
+  lyrics-overlay-xesam-asText --dump      调试：终端逐行打印当前歌词
+  lyrics-overlay-xesam-asText --help      全部选项
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from lyrics_overlay import main
+
+if __name__ == "__main__":
+    sys.exit(main())

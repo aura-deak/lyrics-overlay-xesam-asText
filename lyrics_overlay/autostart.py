@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """freedesktop 自启动项管理（XDG autostart）。
 
-开关即写/删 ~/.config/autostart/moekoe-lyric-overlay.desktop：
+开关即写/删 ~/.config/autostart/lyrics-overlay-xesam-asText.desktop：
 登录图形会话时由符合该规范的桌面环境（GNOME/KDE/niri+session 层等）
 自动拉起悬浮歌词。
 """
@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-DESKTOP_NAME = "moekoe-lyric-overlay.desktop"
+DESKTOP_NAME = "lyrics-overlay-xesam-asText.desktop"
 
 
 def _autostart_dir():
@@ -25,14 +25,14 @@ def desktop_file_path():
 def _launcher_path():
     """悬浮歌词启动器的绝对路径。
 
-    优先取项目根目录的 moekoe-lyric-overlay 薄壳脚本（相对本包固定）；
+    优先取项目根目录的 lyrics-overlay-xesam-asText 薄壳脚本（相对本包固定）；
     兜底用 sys.argv[0]（按当初启动的方式解析）。
     """
     project_launcher = (Path(__file__).resolve().parent.parent
-                        / "moekoe-lyric-overlay")
+                        / "lyrics-overlay-xesam-asText")
     if project_launcher.is_file():
         return project_launcher
-    return Path(sys.argv[0] or "moekoe-lyric-overlay").resolve()
+    return Path(sys.argv[0] or "lyrics-overlay-xesam-asText").resolve()
 
 
 def _desktop_content():
@@ -77,8 +77,12 @@ def enable():
 
 def disable():
     """删除自启动项，返回是否成功（不存在也算成功）。"""
+    return _remove(desktop_file_path())
+
+
+def _remove(path):
     try:
-        desktop_file_path().unlink()
+        path.unlink()
         return True
     except FileNotFoundError:
         return True

@@ -7,12 +7,12 @@
 
 import argparse
 
-from moekoe_overlay.constants import BUS_NAME_AUTO
+from lyrics_overlay.constants import BUS_NAME_AUTO
 
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        prog="moekoe-lyric-overlay",
+        prog="lyrics-overlay-xesam-asText",
         description="MPRIS xesam:asText 歌词的 Wayland 悬浮显示端",
     )
     parser.add_argument("--bus-name", default=None,

@@ -16,8 +16,8 @@ import sys
 import time
 from pathlib import Path
 
-from moekoe_overlay.config import load_config, save_config
-from moekoe_overlay.constants import (
+from lyrics_overlay.config import load_config, save_config
+from lyrics_overlay.constants import (
     BUS_NAME_AUTO,
     CUSTOM_POSITION,
     DEFAULT_BUS_NAME,
@@ -47,9 +47,9 @@ from moekoe_overlay.constants import (
     TICK_MS,
     VARIANT_SIG,
 )
-from moekoe_overlay.lrc import current_index, parse_lrc
-from moekoe_overlay.tray import start_tray
-from moekoe_overlay.util import clamp, deep_unpack
+from lyrics_overlay.lrc import current_index, parse_lrc
+from lyrics_overlay.tray import start_tray
+from lyrics_overlay.util import clamp, deep_unpack
 
 # 设置窗口 ↔ 悬浮窗的控制接口
 CONTROL_XML = f"""
@@ -294,7 +294,7 @@ class Overlay:
             proj_root + os.pathsep + env["PYTHONPATH"]
             if env.get("PYTHONPATH") else proj_root)
         subprocess.Popen(
-            [sys.executable, "-m", "moekoe_overlay.settings_app"],
+            [sys.executable, "-m", "lyrics_overlay.settings_app"],
             cwd=proj_root, env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
