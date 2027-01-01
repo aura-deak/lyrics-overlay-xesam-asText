@@ -26,7 +26,7 @@ package() {
     # 启动器与实现包
     install -Dm755 "$_pkgname" \
         "$pkgdir/usr/bin/$_pkgname"
-    install -d "$pkgdir/usr/lib/$_pkgname"
+    install -d "$pkgdir/usr/lib/$_pkgname/lyrics_overlay"
     cp -a lyrics_overlay/*.py "$pkgdir/usr/lib/$_pkgname/lyrics_overlay/"
     install -Dm644 lyrics_overlay/__init__.py \
         "$pkgdir/usr/lib/$_pkgname/lyrics_overlay/__init__.py"
