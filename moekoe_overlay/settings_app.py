@@ -1,17 +1,20 @@
 # -*- coding: utf-8 -*-
 """设置窗口（独立进程，`moekoe-lyric-overlay --settings` 或托盘菜单打开）。
 
-与运行中的悬浮窗通过会话总线上的 org.moekoe.LyricOverlay.Control 通信：
-每次改动立即 SetProperties 实时生效，同时写入配置文件持久化；悬浮窗侧的
-改动（如拖动位置）通过 Changed 信号回同步到界面。
-悬浮窗未运行时只写配置文件，下次启动生效。
+libadwaita PreferencesWindow，行式布局。与运行中的悬浮窗通过会话总线上的
+org.moekoe.LyricOverlay.Control 通信：每次改动立即 SetProperties 实时生效，
+同时写入配置文件持久化；悬浮窗侧的改动（如拖动位置）通过 Changed 信号回
+同步到界面。悬浮窗未运行时只写配置文件，下次启动生效。
 """
 
 import gi
 
 gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
 
-from gi.repository import Gio, GLib, Gtk
+from gi.repository import Adw, Gio, GLib, Gtk
+
+Adw.init()
 
 from moekoe_overlay.config import load_config, save_config
 from moekoe_overlay.constants import (
@@ -51,19 +54,18 @@ DEFAULTS = {
     "bus_name": DEFAULT_BUS_NAME,
 }
 
-POSITION_LABELS = (
-    ("top-left", "左上"),
-    ("top-center", "中上"),
-    ("top-right", "右上"),
-    ("bottom-left", "左下"),
-    ("bottom-center", "中下"),
-    ("bottom-right", "右下"),
-)
+POSITION_KEYS = list(POSITIONS)
+POSITION_LABELS = {
+    "top-left": "左上",
+    "top-center": "中上",
+    "top-right": "右上",
+    "bottom-left": "左下",
+    "bottom-center": "中下",
+    "bottom-right": "右下",
+}
 
-LAYER_LABELS = (
-    ("overlay", "overlay（压住一切窗口）"),
-    ("top", "top（普通置顶）"),
-)
+LAYER_KEYS = ["overlay", "top"]
+LAYER_LABELS = {"overlay": "overlay（压住一切窗口）", "top": "top（普通置顶）"}
 
 
 class SettingsApp:
@@ -74,7 +76,6 @@ class SettingsApp:
         self.widgets = {}
         self._syncing = False          # 回同步刷新控件时抑制再推送
         self._bus_entry_timer = None   # bus_name 输入去抖
-        self._grid_row = 0
         self._load_values()
         self._build_ui()
         self._subscribe_changed()
@@ -135,151 +136,158 @@ class SettingsApp:
     # ---------------- UI ----------------
 
     def _build_ui(self):
-        self.window = Gtk.Window(
+        self.window = Adw.PreferencesWindow(
             title="悬浮歌词设置",
-            default_width=460,
-            resizable=False,
+            default_width=560,
+            default_height=640,
         )
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        page.set_margin_top(16)
-        page.set_margin_bottom(16)
-        page.set_margin_start(18)
-        page.set_margin_end(18)
-        self.window.set_child(page)
 
-        self.status = Gtk.Label(xalign=0)
-        self.status.add_css_class("dim-label")
+        page = Adw.PreferencesPage()
+
+        # ---- 状态 ----
+        status_group = Adw.PreferencesGroup(title="状态")
+        self.status_row = Adw.ActionRow(title="悬浮歌词进程")
+        self.status_group = status_group
         self._update_status()
-        page.append(self.status)
+        status_group.add(self.status_row)
+        page.add(status_group)
 
-        grid = Gtk.Grid(row_spacing=10, column_spacing=12)
-        page.append(grid)
+        # ---- 显示 ----
+        display_group = Adw.PreferencesGroup(
+            title="显示", description="歌词悬浮窗的内容与交互")
 
-        def add_row(title, widget, hint=None):
-            label = Gtk.Label(label=title, xalign=0, hexpand=True)
-            grid.attach(label, 0, self._grid_row, 1, 1)
-            grid.attach(widget, 1, self._grid_row, 1, 1)
-            self._grid_row += 1
-            if hint:
-                hint_label = Gtk.Label(label=hint, xalign=0, hexpand=True)
-                hint_label.add_css_class("dim-label")
-                hint_label.set_wrap(True)
-                grid.attach(hint_label, 0, self._grid_row, 2, 1)
-                self._grid_row += 1
-
-        # 显示开关
-        sw = Gtk.Switch(active=bool(self.values["enabled"]))
-        sw.connect("state-set",
-                   lambda _s, state: self._on_change("enabled", state))
+        sw = Adw.SwitchRow(title="显示悬浮歌词")
+        sw.set_active(bool(self.values["enabled"]))
+        sw.connect("notify::active",
+                   lambda r, *_p: self._on_change("enabled", r.get_active()))
         self.widgets["enabled"] = sw
-        add_row("显示悬浮歌词", sw)
+        display_group.add(sw)
 
-        # 曲目名
-        sw = Gtk.Switch(active=bool(self.values["show_track"]))
-        sw.connect("state-set",
-                   lambda _s, state: self._on_change("show_track", state))
+        sw = Adw.SwitchRow(title="歌词上方显示曲目名")
+        sw.set_active(bool(self.values["show_track"]))
+        sw.connect("notify::active",
+                   lambda r, *_p: self._on_change("show_track", r.get_active()))
         self.widgets["show_track"] = sw
-        add_row("歌词上方显示曲目名", sw)
+        display_group.add(sw)
 
-        # 鼠标穿透
-        sw = Gtk.Switch(active=bool(self.values["click_through"]))
-        sw.connect("state-set",
-                   lambda _s, state: self._on_change("click_through", state))
+        sw = Adw.SwitchRow(
+            title="鼠标穿透",
+            subtitle="开启后点击直接落到下层窗口；关闭才能拖动悬浮歌词")
+        sw.set_active(bool(self.values["click_through"]))
+        sw.connect("notify::active",
+                   lambda r, *_p: self._on_change("click_through", r.get_active()))
         self.widgets["click_through"] = sw
-        add_row("鼠标穿透", sw,
-                "开启后点击直接落到下层窗口；关闭才能拖动悬浮歌词")
+        display_group.add(sw)
 
-        # 透明度
-        adj = Gtk.Adjustment(value=float(self.values["opacity"]),
-                             lower=0.0, upper=1.0, step_increment=0.01)
-        sc = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL,
-                       adjustment=adj, digits=2, hexpand=True)
-        sc.set_size_request(180, -1)
+        page.add(display_group)
+
+        # ---- 外观 ----
+        look_group = Adw.PreferencesGroup(title="外观")
+
+        sc = Gtk.Scale(adjustment=Gtk.Adjustment(
+            value=float(self.values["opacity"]), lower=0.0, upper=1.0,
+            step_increment=0.01, page_increment=0.1), digits=2)
+        sc.set_size_request(220, -1)
+        sc.set_hexpand(True)
         sc.connect("value-changed",
                    lambda s: self._on_change("opacity", round(s.get_value(), 2)))
+        row = Adw.ActionRow(title="背景不透明度")
+        row.add_suffix(sc)
         self.widgets["opacity"] = sc
-        add_row("背景不透明度", sc)
+        look_group.add(row)
 
-        # 字号缩放
-        adj = Gtk.Adjustment(value=float(self.values["scale"]),
-                             lower=SCALE_MIN, upper=SCALE_MAX,
-                             step_increment=0.05)
-        sc = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL,
-                       adjustment=adj, digits=2, hexpand=True)
-        sc.set_size_request(180, -1)
+        sc = Gtk.Scale(adjustment=Gtk.Adjustment(
+            value=float(self.values["scale"]), lower=SCALE_MIN, upper=SCALE_MAX,
+            step_increment=0.05, page_increment=0.25), digits=2)
+        sc.set_size_request(220, -1)
+        sc.set_hexpand(True)
         sc.connect("value-changed",
                    lambda s: self._on_change("scale", round(s.get_value(), 2)))
+        row = Adw.ActionRow(title="整体缩放")
+        row.add_suffix(sc)
         self.widgets["scale"] = sc
-        add_row("整体缩放", sc)
+        look_group.add(row)
 
-        # 基础字号
-        adj = Gtk.Adjustment(value=int(self.values["font_size"]),
-                             lower=FONT_SIZE_MIN, upper=FONT_SIZE_MAX,
-                             step_increment=1)
-        spin = Gtk.SpinButton(adjustment=adj, digits=0)
-        spin.connect("value-changed",
-                     lambda s: self._on_change("font_size", int(s.get_value())))
+        spin = Adw.SpinRow(
+            title="基础字号（pt）",
+            adjustment=Gtk.Adjustment(value=int(self.values["font_size"]),
+                                      lower=FONT_SIZE_MIN, upper=FONT_SIZE_MAX,
+                                      step_increment=1, page_increment=4),
+            digits=0)
+        spin.connect("changed",
+                     lambda r: self._on_change("font_size", int(r.get_value())))
         self.widgets["font_size"] = spin
-        add_row("基础字号（pt）", spin)
+        look_group.add(spin)
 
-        # 边距
-        adj = Gtk.Adjustment(value=int(self.values["margin"]),
-                             lower=0, upper=MARGIN_MAX, step_increment=1)
-        spin = Gtk.SpinButton(adjustment=adj, digits=0)
-        spin.connect("value-changed",
-                     lambda s: self._on_change("margin", int(s.get_value())))
-        self.widgets["margin"] = spin
-        add_row("距屏幕边缘（px）", spin)
+        page.add(look_group)
 
-        # 位置
-        combo = Gtk.ComboBoxText()
-        for key, label in POSITION_LABELS:
-            combo.append(key, label)
+        # ---- 位置 ----
+        pos_group = Adw.PreferencesGroup(title="位置")
+
+        combo = Adw.ComboRow(title="预设位置")
+        combo.set_model(Gtk.StringList.new(
+            [POSITION_LABELS[k] for k in POSITION_KEYS]))
         if self.values["position"] in POSITIONS:
-            combo.set_active_id(self.values["position"])
-        combo.connect("changed",
-                      lambda c: self._on_change("position", c.get_active_id()))
+            combo.set_selected(POSITION_KEYS.index(self.values["position"]))
+        combo.connect("notify::selected",
+                      self._on_position_selected)
         self.widgets["position"] = combo
-        add_row("位置", combo)
+        pos_group.add(combo)
 
-        # 拖动自定义位置的提示（x/y 来自 GetProperties）
-        self.custom_note = Gtk.Label(xalign=0)
-        self.custom_note.add_css_class("dim-label")
-        self.custom_note.set_wrap(True)
-        grid.attach(self.custom_note, 0, self._grid_row, 2, 1)
-        self._grid_row += 1
+        self.custom_row = Adw.ActionRow(title="自定义位置")
         self._update_custom_note()
+        pos_group.add(self.custom_row)
 
-        # 层级
-        combo = Gtk.ComboBoxText()
-        for key, label in LAYER_LABELS:
-            combo.append(key, label)
-        combo.set_active_id(self.values["layer"])
-        combo.connect("changed",
-                      lambda c: self._on_change("layer", c.get_active_id()))
+        spin = Adw.SpinRow(
+            title="距屏幕边缘（px）",
+            subtitle="预设位置时离屏幕边缘的内缩距离",
+            adjustment=Gtk.Adjustment(value=int(self.values["margin"]),
+                                      lower=0, upper=MARGIN_MAX,
+                                      step_increment=1, page_increment=16),
+            digits=0)
+        spin.connect("changed",
+                     lambda r: self._on_change("margin", int(r.get_value())))
+        self.widgets["margin"] = spin
+        pos_group.add(spin)
+
+        page.add(pos_group)
+
+        # ---- 高级 ----
+        adv_group = Adw.PreferencesGroup(title="高级")
+
+        combo = Adw.ComboRow(title="层级")
+        combo.set_model(Gtk.StringList.new(
+            [LAYER_LABELS[k] for k in LAYER_KEYS]))
+        combo.set_selected(LAYER_KEYS.index(self.values["layer"]))
+        combo.connect("notify::selected", self._on_layer_selected)
         self.widgets["layer"] = combo
-        add_row("层级", combo)
+        adv_group.add(combo)
 
-        # 播放器总线名
-        entry = Gtk.Entry(hexpand=True)
+        entry = Adw.EntryRow(title="MPRIS 播放器总线名")
         entry.set_text(str(self.values["bus_name"]))
-        entry.set_size_request(240, -1)
         entry.connect("changed", self._on_bus_name_changed)
         self.widgets["bus_name"] = entry
-        add_row("MPRIS 播放器总线名", entry,
-                "改动自动生效；接其他播放器时改这里（如 org.mpris.MediaPlayer2.spotify）")
+        adv_group.add(entry)
 
-        # 底部按钮
-        buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        buttons.set_halign(Gtk.Align.END)
+        hint = Adw.ActionRow()
+        hint.set_title("接其他播放器时改总线名")
+        hint.add_css_class("dim-label")
+        adv_group.add(hint)
+
+        page.add(adv_group)
+
+        # ---- 操作 ----
+        action_group = Adw.PreferencesGroup()
+        reset_row = Adw.ActionRow(title="恢复全部设置为默认值")
         reset_button = Gtk.Button(label="恢复默认")
+        reset_button.add_css_class("flat")
+        reset_button.set_valign(Gtk.Align.CENTER)
         reset_button.connect("clicked", self._on_reset)
-        buttons.append(reset_button)
-        close_button = Gtk.Button(label="关闭")
-        close_button.add_css_class("suggested-action")
-        buttons.append(close_button)
-        page.append(buttons)
-        self._close_button = close_button
+        reset_row.add_suffix(reset_button)
+        action_group.add(reset_row)
+        page.add(action_group)
+
+        self.window.add(page)
 
     # ---------------- 控件值 ↔ 配置 ----------------
 
@@ -287,16 +295,18 @@ class SettingsApp:
         widget = self.widgets.get(key)
         if widget is None:
             return
-        if isinstance(widget, Gtk.Switch):
+        if isinstance(widget, Adw.SwitchRow):
             widget.set_active(bool(value))
         elif isinstance(widget, Gtk.Scale):
             widget.set_value(float(value))
-        elif isinstance(widget, Gtk.SpinButton):
-            widget.set_value(int(value))
-        elif isinstance(widget, Gtk.ComboBoxText):
-            if value in POSITIONS:
-                widget.set_active_id(value)
-        elif isinstance(widget, Gtk.Entry):
+        elif isinstance(widget, Adw.SpinRow):
+            widget.set_value(float(value) if key != "font_size" else int(value))
+        elif isinstance(widget, Adw.ComboRow):
+            if key == "position" and value in POSITION_KEYS:
+                widget.set_selected(POSITION_KEYS.index(value))
+            elif key == "layer" and value in LAYER_KEYS:
+                widget.set_selected(LAYER_KEYS.index(value))
+        elif isinstance(widget, Adw.EntryRow):
             widget.set_text(str(value))
 
     def _on_change(self, key, value):
@@ -308,6 +318,12 @@ class SettingsApp:
         self._push({key: value})
         if key == "position":
             self._update_custom_note()
+
+    def _on_position_selected(self, row, *_p):
+        self._on_change("position", POSITION_KEYS[row.get_selected()])
+
+    def _on_layer_selected(self, row, *_p):
+        self._on_change("layer", LAYER_KEYS[row.get_selected()])
 
     def _on_bus_name_changed(self, entry):
         if self._syncing:
@@ -325,20 +341,22 @@ class SettingsApp:
 
     def _update_custom_note(self):
         if self.values.get("position") == CUSTOM_POSITION:
-            self.custom_note.set_text(
-                "当前为拖动自定义位置 (x=%d, y=%d)；选预设位置可切回自动排版"
-                % (int(self.values.get("x", 0) or 0),
-                   int(self.values.get("y", 0) or 0)))
-            self.custom_note.set_visible(True)
+            self.custom_row.set_title("自定义位置 (x=%d, y=%d)"
+                                      % (int(self.values.get("x", 0) or 0),
+                                         int(self.values.get("y", 0) or 0)))
+            self.custom_row.set_subtitle(
+                "关闭鼠标穿透后拖动悬浮歌词即可调整；选预设位置可切回自动排版")
+            self.custom_row.set_visible(True)
         else:
-            self.custom_note.set_visible(False)
+            self.custom_row.set_visible(False)
 
     def _update_status(self):
         if self.connected:
-            self.status.set_text("已连接运行中的悬浮歌词，改动实时生效")
+            self.status_row.set_title("已连接运行中的悬浮歌词")
+            self.status_row.set_subtitle("改动实时生效，并已写入配置文件持久化")
         else:
-            self.status.set_text(
-                "未检测到运行中的悬浮歌词，改动已保存，下次启动生效")
+            self.status_row.set_title("未检测到运行中的悬浮歌词")
+            self.status_row.set_subtitle("改动已保存到配置文件，下次启动生效")
 
     def _on_reset(self, _button):
         self._syncing = True
@@ -355,8 +373,6 @@ class SettingsApp:
         loop = GLib.MainLoop()
         self.window.connect(
             "close-request", lambda *_a: (loop.quit(), False)[1])
-        self._close_button.connect(
-            "clicked", lambda *_a: self.window.close())
         install_sigint(loop)
         self.window.present()
         loop.run()

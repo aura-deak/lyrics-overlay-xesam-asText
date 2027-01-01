@@ -54,6 +54,7 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
 
 ```bash
 ./moekoe-lyric-overlay                 # 底部居中悬浮显示
+./moekoe-lyric-overlay --settings      # 打开图形化设置窗口
 ./moekoe-lyric-overlay --show-track    # 歌词上方加一行曲目名
 ./moekoe-lyric-overlay --dump          # 不开窗口，把当前歌词行打进终端（调试）
 ./moekoe-lyric-overlay --help          # 全部选项
@@ -61,15 +62,32 @@ cp -a /tmp/g4ls/usr/lib/girepository-1.0/Gtk4LayerShell-1.0.typelib \
 
 | 选项 | 默认 | 说明 |
 | --- | --- | --- |
-| `--bus-name` | `org.mpris.MediaPlayer2.MoeKoeMusic` | MPRIS 播放器总线名（接其他播放器时改这里） |
+| `--bus-name` | 配置 `bus_name` | MPRIS 播放器总线名（接其他播放器时改这里） |
 | `--anchor` | `bottom` | 无持久化位置时的悬浮位置（`bottom` / `top`） |
-| `--margin` | `64` | 距屏幕边缘像素 |
-| `--font-size` | `28` | 原文字号（pt） |
-| `--layer` | `overlay` | `overlay`（压住一切窗口）/ `top`（普通置顶） |
+| `--margin` | 配置 `margin` | 距屏幕边缘像素 |
+| `--font-size` | 配置 `font_size` | 基础字号（pt） |
+| `--layer` | 配置 `layer` | `overlay`（压住一切窗口）/ `top`（普通置顶） |
 | `--show-track` | 关 | 歌词上方显示曲目名 |
 | `--no-click-through` | 穿透开 | 关闭鼠标穿透，让悬浮窗可接收右键菜单与拖动 |
+| `--settings` | 关 | 打开设置窗口（独立进程） |
 | `--no-persist` | 关 | 不读写本地配置文件 |
 | `--dump` | 关 | 调试：不建窗口，逐行打印当前歌词 |
+
+## 图形化设置
+
+```bash
+./moekoe-lyric-overlay --settings
+```
+
+设置窗口是独立进程（libadwaita），也能从**托盘右键菜单**或**悬浮窗右键
+菜单**的「设置…」打开。可调项：显示开关、曲目名、鼠标穿透、背景不透明度、
+整体缩放、基础字号、边距、预设位置、层级、MPRIS 播放器总线名。
+
+- **悬浮歌词运行中**：设置窗口顶部显示「已连接」，每次改动通过会话总线
+  接口 `org.moekoe.LyricOverlay.Control` 实时生效（含切换播放器总线名），
+  并写入配置文件持久化；拖动悬浮窗改位置也会回同步到设置界面。
+- **未运行**：只写配置文件，下次启动生效，窗口顶部有提示。
+- **恢复默认**：底部「恢复全部设置为默认值」一键复位全部设置项。
 
 ## 显示配置
 
