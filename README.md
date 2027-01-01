@@ -1,5 +1,14 @@
 # lyrics-overlay-xesam-asText
 
+<table>
+  <tr>
+    <td><img src="icons/icon-source.png" alt="吉祥物" width="128"></td>
+    <td>
+      <a href="https://vibescale.github.io/#5"><img src="https://vibescale.github.io/badge/5.svg" alt="5/6 Vibes Rising | Vibescale"></a>
+    </td>
+  </tr>
+</table>
+
 MPRIS `xesam:asText` 歌词的 Wayland 悬浮显示端。
 
 从 [moekoe-mpris](https://github.com/aura-deak/moekoe-mpris) 历史版本中的
