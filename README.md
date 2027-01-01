@@ -40,7 +40,7 @@ MPRIS `xesam:asText` 歌词的 Wayland 悬浮显示端。
 Arch 系一行装齐：
 
 ```bash
-sudo pacman -S python-gobject gtk4 gtk4-layer-shell python-dbus
+sudo pacman -S python-gobject gtk4 gtk4-layer-shell libayatana-appindicator
 ```
 
 也可以直接从 AUR 安装（发布 tag 后 CI 自动同步）：
@@ -48,6 +48,23 @@ sudo pacman -S python-gobject gtk4 gtk4-layer-shell python-dbus
 ```bash
 yay -S lyrics-overlay-xesam-astext
 ```
+
+### 克隆直接运行
+
+不想装包的话，克隆仓库后即可直接跑（无需安装、无需构建，启动器会
+自动把同目录的 `lyrics_overlay/` 包加进导入路径；托盘与设置窗口等
+子进程也已处理好）：
+
+```bash
+git clone https://github.com/aura-deak/lyrics-overlay-xesam-asText.git
+cd lyrics-overlay-xesam-asText
+./lyrics-overlay-xesam-asText            # 起悬浮歌词
+./lyrics-overlay-xesam-asText --settings # 打开设置窗口
+```
+
+依赖仍需满足（上面 pacman 一行）；没有 root 时按下方用户级装法补齐
+gtk4-layer-shell 即可。开机自启动可指向仓库里的启动器绝对路径，
+或用 systemd user service（见下文）。
 
 没有 root 时可免密装到用户目录（脚本会自动回退到 `~/.local/lib/moekoe-layer-shell`）：
 
