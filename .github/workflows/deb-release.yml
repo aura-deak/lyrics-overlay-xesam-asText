@@ -1,0 +1,116 @@
+name: Build and attach .deb
+
+# 触发时机：与 release.yml 一样监听 tag push，把打好的 .deb 作为
+# Release 附件上传。Release 尚未创建时（与本 workflow 并发跑）
+# 等待 release job 完成（needs 不跨 workflow，改用 gh 查询重试）。
+# 也可在 Actions 页面手动触发，填目标 Release 的 tag。
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to attach to (e.g. v1.0). Leave empty to use latest tag'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Determine tag
+        id: version
+        run: |
+          set -e
+          if [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v1.0")
+          fi
+          VERSION="${TAG#v}"
+          # deb 版本号不允许大写字母
+          PKGVER=$(echo "$VERSION" | tr 'A-Z' 'a-z')
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "pkgver=$PKGVER" >> "$GITHUB_OUTPUT"
+          echo "Detected tag: $TAG -> deb version: $PKGVER"
+
+      - name: Build .deb
+        env:
+          PKGVER: ${{ steps.version.outputs.pkgver }}
+        run: |
+          set -euo pipefail
+          PKGNAME_UPPER=lyrics-overlay-xesam-asText
+          PKGNAME=lyrics-overlay-xesam-astext   # deb 包名同样只允许小写
+          ROOT="pkg/$PKGNAME/DEBIAN"
+          mkdir -p "$ROOT"
+
+          cat > "$ROOT/control" <<EOF
+          Package: $PKGNAME
+          Version: $PKGVER
+          Section: sound
+          Priority: optional
+          Architecture: all
+          Depends: python3, python3-gi, python3-cairo, python3-dbus, gir1.2-gtk-4.0, libgtk4-layer-shell0 | gtk4-layer-shell
+          Maintainer: aura-deak <aura-deak@users.noreply.github.com>
+          Homepage: https://github.com/aura-deak/$PKGNAME_UPPER
+          Description: MPRIS xesam:asText 歌词的 Wayland 悬浮显示端
+           基于 layer-shell 的桌面悬浮歌词：跟随 MPRIS 播放器逐行高亮
+           LRC 歌词，自动探测带歌词的播放器，libadwaita 设置窗口。
+          EOF
+
+          # 安装布局与 PKGBUILD 一致：/usr/bin、/usr/lib/<上游名>/
+          install -Dm755 "lyrics-overlay-xesam-asText" \
+            "pkg/$PKGNAME/usr/bin/lyrics-overlay-xesam-asText"
+          install -d "pkg/$PKGNAME/usr/lib/$PKGNAME_UPPER/lyrics_overlay"
+          cp -a lyrics_overlay/*.py \
+            "pkg/$PKGNAME/usr/lib/$PKGNAME_UPPER/lyrics_overlay/"
+          if [ -f tray_icons.py ]; then
+            install -Dm644 tray_icons.py \
+              "pkg/$PKGNAME/usr/lib/$PKGNAME_UPPER/tray_icons.py"
+          fi
+          install -Dm644 icons/icon128.png \
+            "pkg/$PKGNAME/usr/share/icons/hicolor/128x128/apps/$PKGNAME_UPPER.png"
+          install -Dm644 README.md \
+            "pkg/$PKGNAME/usr/share/doc/$PKGNAME/README.md"
+          gzip -n -9 -c README.md > "pkg/$PKGNAME/usr/share/doc/$PKGNAME/changelog.gz"
+          install -Dm644 LICENSE \
+            "pkg/$PKGNAME/usr/share/doc/$PKGNAME/copyright"
+
+          dpkg-deb --build --root-owner-group pkg/"$PKGNAME"
+          OUT="${PKGNAME}_${PKGVER}_all.deb"
+          mv "pkg/$PKGNAME.deb" "$OUT"
+          dpkg-deb --info "$OUT" | head -12
+          dpkg-deb --contents "$OUT" | head -20
+          echo "DEB=$OUT" >> "$GITHUB_ENV"
+
+      - name: Attach .deb to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # release workflow 可能还在跑：最多等 5 分钟让 Release 出现
+          for i in $(seq 1 30); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              break
+            fi
+            echo "Release $TAG not ready yet ($i/30), waiting 10s..."
+            sleep 10
+          done
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::warning::Release $TAG not found after 5 min, creating"
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" --notes "Automated release $TAG"
+          fi
+          gh release upload "$TAG" "$DEB" --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Attached $DEB to release $TAG"
