@@ -78,6 +78,8 @@ jobs:
             install -Dm644 tray_icons.py \
               "pkg/$PKGNAME/usr/lib/$PKGNAME_UPPER/tray_icons.py"
           fi
+          install -Dm644 data/lyrics-overlay-xesam-asText.desktop \
+            "pkg/$PKGNAME/usr/share/applications/lyrics-overlay-xesam-asText.desktop"
           install -Dm644 icons/icon128.png \
             "pkg/$PKGNAME/usr/share/icons/hicolor/128x128/apps/$PKGNAME_UPPER.png"
           install -Dm644 README.md \

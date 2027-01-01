@@ -36,6 +36,10 @@ package() {
         install -Dm644 tray_icons.py "$pkgdir/usr/lib/$_pkgname/tray_icons.py"
     fi
 
+    # 桌面入口（启动菜单）
+    install -Dm644 data/lyrics-overlay-xesam-asText.desktop \
+        "$pkgdir/usr/share/applications/lyrics-overlay-xesam-asText.desktop"
+
     # 图标与文档
     install -Dm644 icons/icon128.png \
         "$pkgdir/usr/share/icons/hicolor/128x128/apps/$_pkgname.png"

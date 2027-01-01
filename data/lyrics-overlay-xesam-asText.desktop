@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=Moekoe Lyric Overlay
+Name[zh_CN]=莫可歌词悬浮
+GenericName=Lyric Overlay
+GenericName[zh_CN]=歌词悬浮显示
+Comment=Show MPRIS lyrics as a Wayland overlay
+Comment[zh_CN]=MPRIS xesam:asText 歌词的 Wayland 悬浮显示端
+Exec=lyrics-overlay-xesam-asText
+Icon=lyrics-overlay-xesam-asText
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupNotify=false
+Actions=settings;
+
+[Desktop Action settings]
+Name=Settings
+Name[zh_CN]=设置
+Exec=lyrics-overlay-xesam-asText --settings
+Icon=lyrics-overlay-xesam-asText
