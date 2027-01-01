@@ -82,7 +82,7 @@ jobs:
           printf '\tdepends = python-cairo\n' >> .SRCINFO
           printf '\tdepends = gtk4\n' >> .SRCINFO
           printf '\tdepends = gtk4-layer-shell\n' >> .SRCINFO
-          printf '\tdepends = python-dbus\n' >> .SRCINFO
+          printf '\tdepends = libayatana-appindicator\n' >> .SRCINFO
           printf '\tsource = lyrics-overlay-xesam-asText-%s.tar.gz::https://github.com/aura-deak/lyrics-overlay-xesam-asText/archive/refs/tags/%s.tar.gz\n' "$PKGVER" "$TAG" >> .SRCINFO
           printf '\tsha256sums = %s\n' "$SHA256" >> .SRCINFO
           printf '\n' >> .SRCINFO

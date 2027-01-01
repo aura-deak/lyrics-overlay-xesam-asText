@@ -35,7 +35,7 @@ MPRIS `xesam:asText` 歌词的 Wayland 悬浮显示端。
 - `python-gobject`（PyGObject，含 GTK4 绑定）
 - `gtk4`
 - `gtk4-layer-shell`
-- `python-dbus`（托盘图标；缺失时只是没有托盘，不影响悬浮显示）
+- `libayatana-appindicator`（托盘图标；缺失时只是没有托盘，不影响悬浮显示）
 
 Arch 系一行装齐：
 
@@ -142,9 +142,9 @@ WantedBy=graphical-session.target
 3. 订阅 `Seeked` 信号并每 250ms 轮询 `Position` 属性，二分查找当前行；
 4. 播放器退出（`NameOwnerChanged`）即隐藏，重新启动后自动恢复；
 5. 当前行为纯音乐占位或开关关闭时不显示窗口；
-6. 在会话总线上注册 SNI 托盘图标（`org.kde.StatusNotifierItem` +
-   `com.canonical.dbusmenu`），图标为本项目吉祥物（戴耳机的橘猫）缩小图，
-   以 `IconPixmap` 内嵌位图提供：左键单击打开设置窗口，右键弹出「设置… / 退出」菜单。
+6. 拉起独立托盘进程，用 libayatana-appindicator 注册 SNI 托盘图标
+   （`org.kde.StatusNotifierItem`），图标为本项目吉祥物（戴耳机的橘猫）：
+   左键单击打开设置窗口，右键弹出「设置… / 退出」菜单；主进程退出后托盘自动消失。
 
 ## 故障排查
 

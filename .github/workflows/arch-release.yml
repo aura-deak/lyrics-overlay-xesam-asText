@@ -31,7 +31,7 @@ jobs:
 
       - name: Install makepkg runtime dependencies
         run: |
-          pacman -S --noconfirm --needed python python-gobject python-cairo gtk4 gtk4-layer-shell python-dbus
+          pacman -S --noconfirm --needed python python-gobject python-cairo gtk4 gtk4-layer-shell libayatana-appindicator
 
       - name: Check out repository
         uses: actions/checkout@v4

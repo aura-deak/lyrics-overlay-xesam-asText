@@ -15,7 +15,7 @@ depends=(
     "python-cairo"
     "gtk4"
     "gtk4-layer-shell"
-    "python-dbus"
+    "libayatana-appindicator"
 )
 source=("$_pkgname-$pkgver.tar.gz::https://github.com/aura-deak/$_pkgname/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('397c71f1e44f7b5a0866fd1eeb5bb16945934d1fa39a1372e35bc8f0d0100dfb')
